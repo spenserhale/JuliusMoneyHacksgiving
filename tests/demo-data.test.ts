@@ -94,6 +94,7 @@ function fakeYnab(seed: { accounts?: Row[]; transactions?: Row[] } = {}) {
   return { accounts, transactions, seeded, assigned, groups, calls, writes, send, demo, fail: (path?: string) => { failPath = path; } };
 }
 
+const ready = (day: string, real = day) => sampleCharges(day, real).filter((charge) => charge.ready).length;
 const live = (rows: Row[]) => rows.filter(({ deleted }) => !deleted);
 const household = { id: "h", name: "Joint Checking", type: "checking", deleted: false };
 
@@ -131,7 +132,7 @@ test("filling reuses a new plan's categories, makes the rest, and repeats withou
   expect(await demo.status()).toMatchObject({ state: "empty", planName: "Throwaway", charges: 0 });
   expect(await demo.restore()).toBe(0);
   expect(ynab.accounts.map(({ name }) => name)).toEqual(["Fable Checking", "Fable Visa", "Fable Brokerage"]);
-  expect(ynab.seeded()).toHaveLength(sampleCharges(today).length);
+  expect(ynab.seeded()).toHaveLength(ready(today));
   const gas = ynab.transactions.find(({ payee_name }) => payee_name === "LANTERN FUEL 0203841")!;
   expect(gas).toMatchObject({ category_id: "trans", approved: false, amount: -41_200 });
   expect(ynab.groups.find(({ name }) => name === "Life")!.categories.map(({ name }: Row) => name)).toEqual(
@@ -153,7 +154,7 @@ test("a fill that stops halfway is finished by the next press", async () => {
   ynab.fail();
   expect(await demo.restore()).toBe(0);
   expect(ynab.accounts).toHaveLength(3);
-  expect(ynab.seeded()).toHaveLength(sampleCharges(today).length);
+  expect(ynab.seeded()).toHaveLength(ready(today));
 });
 
 test("starting over puts sample charges back, removes added ones, and leaves your own charge", async () => {
@@ -174,13 +175,19 @@ test("starting over puts sample charges back, removes added ones, and leaves you
   expect(ynab.calls.filter((entry) => entry.startsWith("DELETE"))).toHaveLength(1);
 });
 
-test("sample dates end today and never reach the future", () => {
-  const pinned = sampleCharges("2026-11-25");
-  const later = sampleCharges("2027-02-03");
-  for (const charges of [pinned, later]) expect(charges.length).toBe(pinned.length);
-  expect(pinned.every(({ date }) => date <= "2026-11-25")).toBe(true);
-  expect(later.map(({ date }) => date).sort().at(-1)).toBe("2027-02-02");
-  expect(pinned.map(({ importId }) => importId)).toEqual(later.map(({ importId }) => importId));
+test("the sample ends on the first of the month, and waits for the day YNAB accepts", () => {
+  const first = sampleCharges("2026-12-01", "2026-12-01");
+  expect(first.filter(({ date, amount }) => date >= "2026-12-01" && amount < 0).map(({ date, payee, amount }) => [date, payee, amount]))
+    .toEqual([["2026-12-01", "DAYBREAK CAFE", -6_500]]);
+  // Demoing December on November 30 holds back the one charge YNAB would refuse.
+  expect(ready("2026-12-01") - ready("2026-12-01", "2026-11-30")).toBe(1);
+  expect(sampleCharges("2026-11-25", "2026-12-09").filter((charge) => charge.ready).every(({ date }) => date <= "2026-11-25")).toBe(true);
+  // A later month gets the same story, with rent still on the first and no impossible day.
+  const later = sampleCharges("2027-02-14", "2027-02-14");
+  expect(later.filter(({ payee }) => payee === "MAPLE COURT RENT").map(({ date }) => date)).toEqual(["2026-11-01", "2026-12-01", "2027-01-01"]);
+  expect(later.at(-1)).toMatchObject({ date: "2027-02-01", ready: true });
+  expect(sampleCharges("2027-05-10", "2027-05-10").every(({ date }) => new Date(`${date}T00:00:00Z`).toISOString().startsWith(date))).toBe(true);
+  expect(later.map(({ importId }) => importId)).toEqual(first.map(({ importId }) => importId));
 });
 
 test("filling assigns money, leaves the opening money ahead of it, and starting over resets only sample amounts", async () => {
@@ -193,7 +200,8 @@ test("filling assigns money, leaves the opening money ahead of it, and starting 
   // Gas and Transit both live in Transportation in a new plan.
   expect(held("2026-11-01", "trans")).toBe(95_000);
   expect(held("2026-10-01", "groc")).toBe(307_000);
-  expect(held("2026-12-01", "groc")).toBe(0);
+  expect(held("2026-12-01", "groc")).toBe(450_000);
+  expect(held("2027-01-01", "groc")).toBe(0);
   const opening = ynab.transactions.find(({ payee_name, account_id }) => payee_name === "Starting Balance" && account_id === ynab.accounts[0]!.id)!;
   expect(opening).toMatchObject({ date: "2026-06-01", amount: 9_000_000, category_id: "rta", approved: true });
 
@@ -213,27 +221,57 @@ test("filling assigns money, leaves the opening money ahead of it, and starting 
   expect(held("2026-11-01", "groc")).toBe(450_000);
 });
 
-test("the sample budget never assigns more than the opening money, and this month is never all zero", () => {
-  for (const [day, real] of [["2026-11-25", "2026-11-30"], ["2026-11-25", "2026-12-01"], ["2026-12-01", "2026-12-01"], ["2027-02-14", "2027-02-14"]] as const) {
-    const budget = sampleBudget(day, real);
+test("the sample budget never assigns more than the opening money, and the new month is funded and barely spent", () => {
+  for (const day of ["2026-11-25", "2026-12-01", "2027-02-14"]) {
+    const budget = sampleBudget(day);
+    const began = day < "2026-12-01" ? "2026-12-01" : `${day.slice(0, 7)}-01`;
+    expect([...budget.keys()].at(-1)).toBe(began);
     let left = 900_000;
-    for (const [, amounts] of [...budget].sort()) {
+    for (const amounts of budget.values()) {
       left -= [...amounts.values()].reduce((sum, cents) => sum + cents, 0);
       expect(left).toBeGreaterThanOrEqual(0);
     }
-    expect([...budget.get(`${day.slice(0, 7)}-01`)!.values()].every((cents) => cents > 0)).toBe(true);
+    const funded = [...budget.get(began)!.values()];
+    expect(funded.every((cents) => cents > 0)).toBe(true);
+    const used = sampleCharges(day, day).filter(({ date, amount }) => date >= began && amount < 0)
+      .reduce((sum, { amount }) => sum - amount / 10, 0);
+    expect(used).toBeLessThan(funded.reduce((sum, cents) => sum + cents, 0) / 100);
   }
-  expect([...sampleBudget("2026-11-25", "2026-12-01").keys()].at(-1)).toBe("2026-12-01");
-  // A demo pinned long ago does not fund months it never reaches.
-  expect([...sampleBudget("2026-11-25", "2027-06-01").keys()].at(-1)).toBe("2026-11-01");
-  // Filing everything leaves groceries and utilities short, which is what budget help is for.
-  const filed = (category: string) => {
-    const assigned = [...sampleBudget("2026-11-25", "2026-11-25").values()].reduce((sum, amounts) => sum + amounts.get(category)!, 0);
-    const spent = { "c-groc": 89_584, "c-util": 27_409 }[category]!;
-    return assigned - spent;
-  };
-  expect(filed("c-groc")).toBe(-2_284);
-  expect(filed("c-util")).toBe(-509);
+  // Filing everything leaves the month that ended short on groceries and utilities, which is what budget help is for.
+  const filed = (category: string, spent: number) =>
+    [...sampleBudget("2026-12-01")].filter(([month]) => month < "2026-12-01").reduce((sum, [, amounts]) => sum + amounts.get(category)!, 0) - spent;
+  expect(filed("c-groc", 89_584)).toBe(-2_284);
+  expect(filed("c-util", 27_409)).toBe(-509);
+});
+
+test("starting over in a later month moves the charges and the budget with it", async () => {
+  const ynab = fakeYnab();
+  let day = "2026-12-01";
+  const demo = createDemoData({ demo: false, planId, token: "t", writePlanId: planId }, freshPath(), () => day, ynab.send, () => day);
+  expect(await demo.restore()).toBe(0);
+  const rent = () => ynab.seeded().filter(({ payee_name }) => payee_name === "MAPLE COURT RENT").map(({ date }) => date);
+  expect(rent()).toEqual(["2026-09-01", "2026-10-01", "2026-11-01"]);
+  const rows = ynab.seeded().length;
+  day = "2027-01-05";
+  expect(await demo.restore()).toBe(0);
+  expect(rent()).toEqual(["2026-10-01", "2026-11-01", "2026-12-01"]);
+  expect(ynab.seeded()).toHaveLength(rows);
+  const held = (month: string) => ynab.assigned.get(`${month} rent`) ?? 0;
+  expect(["2026-09-01", "2026-10-01", "2026-12-01", "2027-01-01"].map(held)).toEqual([0, 1_450_000, 1_450_000, 1_450_000]);
+});
+
+test("the December register gives the first of the month a renewal and one charge", async () => {
+  const app = startServer(readConfig({
+    PORT: "0", STATE_DB: freshPath(), AS_OF: "2026-12-01", REGISTER_PATH: join(import.meta.dir, "../fixtures/accounts-december.json"),
+  }));
+  try {
+    const wake = await fetch(`${app.origin}/wake`, { method: "POST", headers: { "X-Wake-Token": "hacksgiving-local-demo" } });
+    expect(await wake.json()).toMatchObject({ created: 2 });
+    const asked = await (await fetch(`${app.origin}/catch-up`)).text();
+    expect(asked).toContain("This month · 1 charge, 1 merchant");
+  } finally {
+    await app.close();
+  }
 });
 
 test("the page needs the throwaway box, and two presses at once make one set of accounts", async () => {
