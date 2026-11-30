@@ -7,7 +7,8 @@ import type { EffortTier } from "./effort";
 import type { OllamaConfig } from "./ollama";
 import { fixChatUrl, renderNotice } from "./chat-reply";
 import { renderAssistantContent } from "./chat-rich";
-import { docsUrl, escapeHtml } from "./page";
+import { escapeHtml } from "./page";
+import { gearIconSvg, studioHead, studioRail, studioSettings, studioStyles } from "./studio";
 
 export interface ChatMessage {
   id: string;
@@ -155,6 +156,28 @@ export class ChatLog {
       ).run(id, sessionId);
       return id;
     }).immediate();
+  }
+
+  /** One thread per check-in and browser, opened with Julius's question already in it. */
+  openCard(cardId: string, sessionId: string, text: string, notice: string): string {
+    const key = `card:${cardId}:${sessionId}`;
+    return this.db.transaction(() => {
+      const existing = this.threadByKey(key);
+      if (existing) return existing;
+      const id = randomUUID();
+      this.db.query("INSERT INTO chat_thread (id, channel, title, owner_session) VALUES (?, 'web', ?, ?)")
+        .run(id, clip(text, "Check-in"), sessionId);
+      this.insertMessage(id, "assistant", text, key);
+      this.insertMessage(id, "notice", notice);
+      return id;
+    }).immediate();
+  }
+
+  /** The check-in a thread was opened for. */
+  cardOf(threadId: string): string | undefined {
+    return this.db.query<{ key: string }, [string]>(
+      "SELECT external_key AS key FROM chat_message WHERE thread_id = ? AND external_key LIKE 'card:%'",
+    ).get(threadId)?.key.split(":")[1];
   }
 
   isWebThreadOf(threadId: string, sessionId: string): boolean {
@@ -305,11 +328,6 @@ export class ChatLog {
   }
 }
 
-const gearIconSvg = `<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <circle cx="12" cy="12" r="3"></circle>
-  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
-</svg>`;
-
 const plusIconSvg = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   <path d="M12 5v14"></path><path d="M5 12h14"></path>
 </svg>`;
@@ -380,6 +398,7 @@ function promptChips(): string {
 export function renderChat({
   messages, threads = [], activeId = "", defaultSessionId = "", connection, draft = "", error, readOnly = false,
   signedIn = false, pushEnabled = false, devReload = false, formAction = "/chat", efforts = [], effort = 0,
+  pending = 0, catchUp = false, ownerName,
 }: {
   messages: ChatMessage[];
   threads?: ThreadSummary[];
@@ -396,6 +415,10 @@ export function renderChat({
   efforts?: readonly EffortTier[];
   /** Index into efforts. */
   effort?: number;
+  /** Check-ins waiting in the inbox, for the sidebar. */
+  pending?: number;
+  catchUp?: boolean;
+  ownerName?: string;
 }): string {
   const isEmpty = messages.length === 0;
   const initialMood = isEmpty ? "welcome" : "skeptical";
@@ -405,8 +428,8 @@ export function renderChat({
 
   const threadMarkup = isEmpty
     ? `<section class="stage-empty" data-empty-state id="end">
-        <h2>Ask about the money.</h2>
-        <p>I read the register and answer from it. I do not change the budget.</p>
+        <h2>${ownerName ? `Welcome, ${escapeHtml(ownerName)}.` : "Ask about the money."}</h2>
+        <p>${ownerName ? "Ask about the money. " : ""}I read the register and answer from it. I do not change the budget.</p>
       </section>`
     : messages.map((message, index) => {
       const isLast = index === messages.length - 1;
@@ -416,204 +439,8 @@ export function renderChat({
   return `<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#1f3426">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Julius">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" type="image/png" href="/favicon.png">
-  <link rel="apple-touch-icon" href="/icon.png">
-  <title>Chat · Julius Money</title>
-  <style>
-    :root {
-      --paper: #f6f2e9;
-      --paper-deep: #ece4d3;
-      --surface: #fffdfa;
-      --forest: #35543f;
-      --forest-deep: #243b2c;
-      --forest-stage: #1f3426;
-      --forest-ink: #f4efe3;
-      --sage: #e4efe3;
-      --sage-border: #c5dcc3;
-      --sage-ink: #1d3326;
-      --copper: #ae5c26;
-      --ink: #25251e;
-      --muted: #5c5b50;
-      --rule: #ded7ca;
-      --danger: #922d14;
-      --font-serif: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
-      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    }
-    *, *::before, *::after { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; }
-    body {
-      height: 100dvh; display: grid; grid-template-columns: 340px minmax(0, 1fr); overflow: hidden;
-      color: var(--ink); background: var(--paper); font: 1rem/1.55 var(--font-sans);
-      font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
-    }
-    p { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-    a { color: var(--forest); font-weight: 600; text-decoration: none; }
-    a:hover { text-decoration: underline; }
-    a:focus-visible, button:focus-visible, textarea:focus-visible { outline: 2.5px solid var(--copper); outline-offset: 2px; }
-    [hidden] { display: none !important; }
-    .sr-only {
-      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
-    }
-
-    /* Keyframes */
-    @keyframes msgRise {
-      from { opacity: 0; transform: translateY(10px) scale(.985); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-    @keyframes haloPulse {
-      0%, 100% { transform: scale(1); opacity: .45; }
-      50% { transform: scale(1.08); opacity: .95; }
-    }
-    @keyframes faceFloat {
-      0%, 100% { transform: translateY(0) rotate(0deg); }
-      50% { transform: translateY(-3px) rotate(-1.5deg); }
-    }
-    @keyframes facePop {
-      0% { transform: scale(1); }
-      35% { transform: scale(1.12) rotate(-3deg); }
-      70% { transform: scale(.96) rotate(1.5deg); }
-      100% { transform: scale(1) rotate(0); }
-    }
-    @keyframes dotBounce {
-      0%, 80%, 100% { transform: translateY(0); opacity: .35; }
-      40% { transform: translateY(-5px); opacity: 1; }
-    }
-    @keyframes waveBar {
-      0%, 100% { transform: scaleY(.35); opacity: .55; }
-      50% { transform: scaleY(1); opacity: 1; }
-    }
-    @keyframes barGrow {
-      from { transform: scaleX(0); }
-      to { transform: scaleX(1); }
-    }
-
-    .msg-row { animation: msgRise .36s cubic-bezier(.22, 1, .36, 1) backwards; animation-delay: var(--delay, 0ms); }
-    .msg-enter { animation: msgRise .3s cubic-bezier(.22, 1, .36, 1) both; }
-    .face-pop { animation: facePop .42s cubic-bezier(.22, 1, .36, 1); }
-
-    /* Left Spotlight Stage */
-    .stage-rail {
-      display: flex; flex-direction: column; min-height: 0; padding: 1.3rem;
-      background:
-        radial-gradient(circle at 50% 24%, rgba(230, 157, 107, .24), transparent 54%),
-        radial-gradient(circle at 50% 86%, rgba(53, 84, 63, .5), transparent 60%),
-        var(--forest-stage);
-      color: var(--forest-ink); border-right: 1px solid rgba(246, 242, 233, .1);
-    }
-    .rail-bar { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
-    .brand { font: 600 1.12rem/1.1 var(--font-serif); color: #fffdfa; }
-    .rail-links { display: flex; align-items: center; gap: .5rem; }
-    .rail-links a { color: rgba(244, 239, 227, .86); font-size: .86rem; }
-    .rail-links a:hover { color: #fffdfa; }
-
-    .spotlight {
-      margin: 1.4rem auto 1rem; display: flex; flex-direction: column; align-items: center; gap: .9rem;
-      width: 100%;
-    }
-    .arch {
-      position: relative; width: 204px; height: 204px; border-radius: 999px;
-      display: grid; place-items: center; background: var(--paper);
-      box-shadow: 0 24px 52px rgba(0, 0, 0, .36), 0 0 0 6px rgba(246, 242, 233, .08);
-      transition: width .26s ease, height .26s ease, transform .3s cubic-bezier(.22,1,.36,1), box-shadow .3s ease;
-    }
-    .arch-ring {
-      position: absolute; inset: -11px; border-radius: 999px; pointer-events: none;
-      border: 2px solid rgba(246, 242, 233, .18); transition: border-color .28s ease;
-    }
-    [data-chat-root][data-mood="thinking"] .arch,
-    [data-chat-root][data-typing="true"] .arch {
-      transform: scale(1.04);
-      box-shadow: 0 26px 56px rgba(0, 0, 0, .42), 0 0 0 6px rgba(230, 157, 107, .42);
-      animation: faceFloat 2.3s infinite ease-in-out;
-    }
-    [data-chat-root][data-mood="thinking"] .arch-ring,
-    [data-chat-root][data-typing="true"] .arch-ring {
-      border-color: #e69d6b; animation: haloPulse 1.6s infinite ease-in-out;
-    }
-
-    .caption {
-      display: inline-flex; align-items: center; gap: .6rem;
-      padding: .42rem .9rem; border-radius: .85rem; max-width: 100%;
-      background: rgba(255, 253, 250, .1); border: 1px solid rgba(246, 242, 233, .2);
-      color: #fffdfa; font-size: .84rem; font-weight: 600;
-      transition: background .2s ease, border-color .2s ease;
-    }
-    [data-chat-root][data-mood="thinking"] .caption,
-    [data-chat-root][data-typing="true"] .caption {
-      background: rgba(174, 92, 38, .38); border-color: rgba(230, 157, 107, .65);
-    }
-    .waves { display: inline-flex; align-items: center; gap: 3px; height: 14px; }
-    .waves i {
-      display: block; width: 3px; height: 100%; border-radius: 999px; background: #9ad19c;
-      transform: scaleY(.35); transition: background .2s ease;
-    }
-    [data-chat-root][data-mood="thinking"] .waves i,
-    [data-chat-root][data-typing="true"] .waves i {
-      background: #f6c49d; animation: waveBar .95s infinite ease-in-out;
-    }
-    .waves i:nth-child(2) { animation-delay: .15s; }
-    .waves i:nth-child(3) { animation-delay: .3s; }
-
-    /* New Chat button + Threads list */
-    .new-chat-form { margin: 0; }
-    .new-chat-btn {
-      width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: .45rem;
-      padding: .56rem .9rem; border-radius: .72rem; border: 1px solid rgba(246, 242, 233, .26);
-      background: rgba(246, 242, 233, .12); color: #fffdfa; font: inherit; font-size: .88rem; font-weight: 650;
-      cursor: pointer; transition: background .16s ease, border-color .16s ease, transform .16s ease;
-    }
-    .new-chat-btn:hover { background: rgba(246, 242, 233, .22); border-color: rgba(246, 242, 233, .45); transform: translateY(-1px); }
-    .new-chat-btn--compact {
-      width: auto; padding: .34rem .72rem; border-radius: 999px; font-size: .8rem;
-    }
-
-    .threads {
-      flex: 1; min-height: 0; overflow-y: auto; margin-top: .75rem; padding-top: .85rem;
-      border-top: 1px solid rgba(246, 242, 233, .12);
-    }
-    .threads-label {
-      font-size: .7rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase;
-      color: rgba(244, 239, 227, .55); margin: 0 0 .4rem;
-    }
-    .thread-list + .threads-label { margin-top: .9rem; }
-    .thread-list { display: grid; gap: .25rem; }
-    .thread-list a {
-      display: block; padding: .46rem .68rem; border-radius: .55rem; font-size: .88rem;
-      color: rgba(244, 239, 227, .86); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      transition: background .15s ease, color .15s ease;
-    }
-    .thread-list a:hover { background: rgba(246, 242, 233, .12); color: #fffdfa; text-decoration: none; }
-    .thread-list a[aria-current="page"] { background: var(--paper); color: var(--forest-deep); }
-
-    .rail-foot {
-      margin-top: .75rem; padding-top: .85rem; border-top: 1px solid rgba(246, 242, 233, .12);
-      display: flex; align-items: center; justify-content: space-between; gap: .5rem;
-    }
-
-    /* Right Full-Measure Conversation Canvas */
-    .canvas {
-      display: flex; flex-direction: column; min-width: 0; min-height: 0;
-      background:
-        radial-gradient(circle at 85% 6%, rgba(53, 84, 63, .06), transparent 44%),
-        var(--paper);
-    }
-    .canvas-head {
-      flex: none; display: flex; align-items: center; justify-content: space-between; gap: .75rem;
-      padding: .72rem 1.6rem; border-bottom: 1px solid var(--rule);
-      background: rgba(246, 242, 233, .88); backdrop-filter: blur(8px);
-    }
-    .canvas-head h1 { margin: 0; font: 500 1.15rem/1.15 var(--font-serif); color: var(--ink); }
-    .head-actions { display: flex; align-items: center; gap: .5rem; }
-
-    .message-scroller { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+${studioHead("Chat")}  <style>
+${studioStyles}    .message-scroller { flex: 1; min-height: 0; display: flex; flex-direction: column; }
     .message-scroller-viewport { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
     .message-scroller-content {
       width: min(100% - 2.5rem, 54rem); min-height: 100%; margin: 0 auto;
@@ -779,6 +606,7 @@ export function renderChat({
     .ui-callout-body p { margin: 0; white-space: normal; }
     .notice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .9rem; }
     .notice-actions a { text-decoration: underline; }
+    .notice-actions form { margin: 0; }
 
     .thinking-bubble {
       display: inline-flex !important; width: auto !important; align-items: center; gap: .65rem;
@@ -885,121 +713,23 @@ export function renderChat({
       color: var(--muted); font-size: .9rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem;
     }
 
-    /* Settings trigger + Modal */
-    .settings-trigger {
-      display: inline-flex; align-items: center; gap: .4rem; border: 1px solid var(--rule);
-      background: var(--surface); color: var(--ink); border-radius: 999px;
-      padding: .36rem .75rem; font: inherit; font-size: .82rem; font-weight: 650; cursor: pointer;
-      transition: background .16s ease, border-color .16s ease;
-    }
-    .settings-trigger:hover { background: var(--sage); border-color: var(--forest); color: var(--sage-ink); }
-    .settings-trigger--dark {
-      background: rgba(246, 242, 233, .12); border-color: rgba(246, 242, 233, .24); color: #fffdfa;
-    }
-    .settings-trigger--dark:hover { background: rgba(246, 242, 233, .22); border-color: rgba(246, 242, 233, .45); color: #fffdfa; }
-    .settings-trigger--icon { padding: .4rem; width: 36px; height: 36px; justify-content: center; }
-
-    .btn-solid {
-      border: 0; background: var(--forest); color: #fffdfa; border-radius: .55rem;
-      padding: .38rem .78rem; font: inherit; font-size: .84rem; font-weight: 650; cursor: pointer;
-    }
-    .btn-solid:hover { background: var(--forest-deep); }
-    .btn-outline {
-      border: 1px solid rgba(53, 84, 63, .35); background: transparent; color: var(--forest); border-radius: .55rem;
-      padding: .34rem .72rem; font: inherit; font-size: .84rem; font-weight: 650; cursor: pointer;
-    }
-    .btn-outline:hover { background: var(--sage); border-color: var(--forest); }
-    .logout-form { display: inline; margin: 0; }
-
-    .settings-backdrop {
-      position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 1.25rem;
-      background: rgba(24, 34, 28, .4); backdrop-filter: blur(3px);
-      opacity: 0; pointer-events: none; transition: opacity .22s ease;
-    }
-    .settings-backdrop[data-open="true"] { opacity: 1; pointer-events: auto; }
-    .settings-panel {
-      width: min(100%, 26rem); max-height: min(86dvh, 38rem);
-      background: var(--surface); color: var(--ink); border: 1px solid #d5ccb9; border-radius: 1.25rem;
-      box-shadow: 0 24px 60px rgba(24, 34, 28, .28);
-      display: flex; flex-direction: column; overflow: hidden;
-      transform: translateY(10px) scale(.97); transition: transform .24s cubic-bezier(.22,1,.36,1);
-    }
-    .settings-backdrop[data-open="true"] .settings-panel { transform: translateY(0) scale(1); }
-    .settings-head {
-      flex: none; display: flex; align-items: center; justify-content: space-between; gap: .75rem;
-      padding: 1rem 1.2rem; border-bottom: 1px solid var(--rule);
-    }
-    .settings-head h2 { margin: 0; font: 600 1.15rem/1.15 var(--font-serif); color: var(--forest-deep); }
-    .settings-body {
-      flex: 1; min-height: 0; overflow-y: auto; padding: 1.1rem 1.2rem; display: grid; gap: 1.15rem; align-content: start;
-    }
-    .settings-section { display: grid; gap: .45rem; }
-    .settings-label { font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-    .settings-value {
-      padding: .65rem .8rem; border-radius: .65rem; background: var(--paper); border: 1px solid var(--rule);
-      font-size: .86rem; color: var(--ink);
-    }
-    .push-bar {
-      padding: .7rem .8rem; border-radius: .7rem; background: var(--paper); border: 1px solid var(--rule);
-      display: grid; gap: .55rem; font-size: .84rem; color: var(--muted);
-    }
-    .push-status[data-error="true"] { color: var(--danger); font-weight: 650; }
-    .push-actions { display: flex; gap: .45rem; flex-wrap: wrap; }
-    .settings-links { display: grid; gap: .25rem; }
-    .settings-links a {
-      padding: .45rem .65rem; border-radius: .55rem; color: var(--ink); font-size: .88rem;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .settings-links a:hover { background: var(--paper); text-decoration: none; }
-    .settings-links a[aria-current="page"] { background: var(--sage); color: var(--sage-ink); }
-    .settings-foot { padding-top: .75rem; border-top: 1px solid var(--rule); }
-    .mobile-only { display: none; }
-
     @media (max-width: 860px) {
-      body { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
-      .stage-rail { padding: .65rem 1rem .95rem; border-right: 0; border-bottom: 1px solid rgba(36, 59, 44, .25); }
-      .mobile-only { display: inline-flex; }
-      .spotlight { margin: .5rem auto 0; gap: .55rem; }
-      .arch { width: 138px; height: 138px; }
-      .arch julius-face { --julius-size: 124px !important; transition: width .24s ease; }
       [data-chat-root][data-focused="true"] .arch { width: 92px; height: 92px; }
       [data-chat-root][data-focused="true"] .arch julius-face { --julius-size: 82px !important; }
-      .rail-new-chat, .threads, .rail-foot, .canvas-head { display: none; }
       .message-scroller-content { width: min(100% - 1.5rem, 54rem); padding: 1.1rem 0 1.4rem; }
       .dock { padding: .45rem .85rem .85rem; }
       .dock .prompt-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: .15rem; }
       .dock .chip { flex: none; }
     }
-    @media (prefers-reduced-motion: reduce) {
-      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
-    }
   </style>
 </head>
 <body data-chat-root data-omit-who="true" data-empty="${isEmpty}" data-mood="${initialMood}" data-typing="false">
-  <aside class="stage-rail">
-    <div class="rail-bar">
-      <span class="brand">Julius Money</span>
-      <div class="rail-links">
-        <form class="new-chat-form mobile-only" method="post" action="/chat/new">
-          <button type="submit" class="new-chat-btn new-chat-btn--compact">${plusIconSvg}<span>New</span></button>
-        </form>
-        <a href="/">Inbox</a>
-        <button type="button" class="settings-trigger settings-trigger--dark settings-trigger--icon mobile-only" data-settings-toggle aria-expanded="false" aria-label="Open settings">${gearIconSvg}</button>
-      </div>
-    </div>
-    <div class="spotlight">
-      <div class="arch" data-face-stage>
-        <span class="arch-ring" aria-hidden="true"></span>
-        <julius-face expression="${initialMood}" idle stylesheet="/rig/julius-face.css" style="--julius-size: 184px">
-          <img src="/icon.png" alt="Julius Money" width="184" height="184">
-        </julius-face>
-      </div>
-      <div class="caption">
-        <span class="waves" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span data-mood-label>${escapeHtml(initialCopy)}</span>
-      </div>
-    </div>
-    <form class="new-chat-form rail-new-chat" method="post" action="/chat/new">
+${studioRail({
+    active: "chat", mood: initialMood, moodLabel: initialCopy, pending, catchUp,
+    mobileAction: `<form class="new-chat-form mobile-only" method="post" action="/chat/new">
+          <button type="submit" class="new-chat-btn new-chat-btn--compact" aria-label="New chat">${plusIconSvg}<span>New</span></button>
+        </form>`,
+    lower: `<form class="new-chat-form rail-new-chat" method="post" action="/chat/new">
       <button type="submit" class="new-chat-btn">${plusIconSvg}<span>New chat</span></button>
     </form>
     <nav class="threads" aria-label="Conversations">
@@ -1011,11 +741,8 @@ export function renderChat({
       <div class="thread-list">
         ${telegramThreads.map((t) => `<a href="${threadHref(t, defaultSessionId)}"${t.id === activeId ? ' aria-current="page"' : ""}>${escapeHtml(t.title)}</a>`).join("")}
       </div>` : ""}
-    </nav>
-    <div class="rail-foot">
-      <button type="button" class="settings-trigger settings-trigger--dark" data-settings-toggle aria-expanded="false">${gearIconSvg}<span>Settings</span></button>
-    </div>
-  </aside>
+    </nav>`,
+  })}
   <section class="canvas">
     <header class="canvas-head">
       <h1>Chat</h1>
@@ -1050,48 +777,18 @@ export function renderChat({
       </div>
     </div>
   </section>
-  <div class="settings-backdrop" data-settings-modal data-open="false" aria-hidden="true">
-    <aside class="settings-panel" role="dialog" aria-modal="true" aria-label="Chat settings">
-      <div class="settings-head">
-        <h2>Settings</h2>
-        <button type="button" class="btn-outline" data-settings-close>Done</button>
-      </div>
-      <div class="settings-body">
-        <section class="settings-section">
-          <p class="settings-label">Models &amp; connection</p>
-          <p class="settings-value" data-connection-info>${escapeHtml(connection)}</p>
-        </section>
-        ${pushEnabled ? `<section class="settings-section">
-          <p class="settings-label">Push alerts</p>
-          <div class="push-bar" data-push-controls>
-            <p class="push-status" data-push-status>Checking push alert status…</p>
-            <div class="push-actions">
-              <button type="button" class="btn-solid" data-push-enable hidden>Enable alerts</button>
-              <button type="button" class="btn-outline" data-push-test hidden>Test</button>
-              <button type="button" class="btn-outline" data-push-disable hidden>Off</button>
-            </div>
-          </div>
-        </section>` : ""}
-        ${threads.length > 0 ? `<section class="settings-section">
+${studioSettings({
+    connection, signedIn,
+    push: pushEnabled,
+    conversations: threads.length > 0 ? `<section class="settings-section">
           <p class="settings-label">Conversations</p>
           <div class="settings-links">
             ${webThreads.map((t) => `<a href="${threadHref(t, defaultSessionId)}"${t.id === activeId ? ' aria-current="page"' : ""}>${escapeHtml(t.title)}</a>`).join("")}
             ${telegramThreads.map((t) => `<a href="${threadHref(t, defaultSessionId)}"${t.id === activeId ? ' aria-current="page"' : ""}>Telegram · ${escapeHtml(t.title)}</a>`).join("")}
           </div>
-        </section>` : ""}
-        <section class="settings-section">
-          <p class="settings-label">Help</p>
-          <div class="settings-links">
-            <a href="${fixChatUrl}" target="_blank" rel="noreferrer">Fix a chat problem <span aria-hidden="true">↗</span></a>
-            <a href="${docsUrl}" target="_blank" rel="noreferrer">Documentation <span aria-hidden="true">↗</span></a>
-          </div>
-        </section>
-        ${signedIn ? `<section class="settings-section settings-foot">
-          <form class="logout-form" method="post" action="/logout"><button class="btn-outline" type="submit">Sign out</button></form>
-        </section>` : ""}
-      </div>
-    </aside>
-  </div>
+        </section>` : "",
+    help: `<a href="${fixChatUrl}" target="_blank" rel="noreferrer">Fix a chat problem <span aria-hidden="true">↗</span></a>`,
+  })}
   <script type="module" src="/chat-ui.js"></script>
   ${pushEnabled ? '<script src="/push-client.js" defer></script>' : ""}
   ${devReload ? '<script src="/dev-reload.js" defer></script>' : ""}

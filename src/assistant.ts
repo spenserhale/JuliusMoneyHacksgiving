@@ -3,7 +3,7 @@ import type { Register } from "./box";
 import type { ChatLog } from "./chat";
 import type { Config } from "./config";
 import { createJudge, suggestion, type CategoryDecision, type Judge } from "./decision";
-import type { Card, CardNote, Inbox } from "./inbox";
+import { needsCategory, type Card, type CardNote, type Inbox } from "./inbox";
 import { createVoice, speak, type Voice } from "./ollama";
 import { receiptOf } from "./similar";
 import { nudge } from "./reachout";
@@ -31,7 +31,6 @@ export function assistantProviders(config: Config) {
 
 const maxCategoryButtons = 6;
 const sendDeadlineMs = 90_000;
-const needsCategory = new Set<Card["kind"]>(["uncategorized", "stale"]);
 const closedLabel = "That one is already settled.";
 const savedLabel = "Wrote it down.";
 
@@ -59,14 +58,54 @@ export function formatMoney(currency: string, amountMinor: number): string {
   return `${currency} ${value}`;
 }
 
+/** The categories a charge may be filed under, as the budget adapter (YNAB, Box, or a file) lists them. */
+export function assignableNames(budget: BudgetSnapshot | undefined): string[] {
+  return budget?.categories.filter(({ assignable }) => assignable !== false).map(({ name }) => name) ?? [];
+}
+
+/** The speaking model names one listed category only after a real decision missed 70%. */
+async function namedByBrain(
+  voice: Voice | undefined, charge: string, decision: CategoryDecision | undefined | void, ownerReply?: string,
+): Promise<string | undefined> {
+  if (!decision || suggestion(decision) || !voice?.choose) return undefined;
+  try {
+    return await voice.choose(charge, decision.ranked.map(({ name }) => name), ownerReply);
+  } catch {
+    console.error("Category escalation failed. Keeping the decision model's list.");
+    return undefined;
+  }
+}
+
+/** Ranks the budget's own categories for one charge. Either model can be down, and the list still works unranked. */
+export async function rankCategories(
+  charge: string, names: readonly string[], { judge, voice }: { judge?: Judge; voice?: Voice }, ownerReply?: string,
+): Promise<Omit<CardNote, "spoken">> {
+  const decision = names.length > 1 ? await judge?.decide(charge, names, ownerReply).catch(() => {
+    console.error("Category decision failed. Listing categories without a suggestion.");
+  }) : undefined;
+  if (!decision) return { categories: [...names], confidence: null };
+  const sure = suggestion(decision);
+  const suggested = sure?.name ?? await namedByBrain(voice, charge, decision, ownerReply);
+  const ranked = decision.ranked.map(({ name }) => name);
+  return {
+    categories: suggested ? [suggested, ...ranked.filter((name) => name !== suggested)] : ranked,
+    confidence: sure?.probability ?? null,
+    ...(suggested ? { suggested } : {}),
+    ranked: true,
+  };
+}
+
 /** The limited budget projection a chat reply may use. */
-export function chatFacts({ currency, month, categories, transactions }: BudgetSnapshot, today: string, open: Card[]): string {
+export function chatFacts(
+  { currency, month, categories, transactions }: BudgetSnapshot, today: string, open: Card[], ownerName?: string,
+): string {
   const names = new Map(categories.map(({ id, name }) => [id, name]));
   const recent = transactions
     .filter(({ date, outflowMinor }) => date.startsWith(month) && outflowMinor > 0)
     .sort((left, right) => right.date.localeCompare(left.date))
     .slice(0, 30);
   return [
+    ...(ownerName ? [`You are talking to ${ownerName}.`] : []),
     `Today is ${today}. Budget month ${month}.`,
     ...categories.filter(({ assignable }) => assignable !== false).slice(0, 50).map(({ name, availableMinor }) =>
       `Category ${name}: ${formatMoney(currency, availableMinor)} ${availableMinor < 0 ? "over" : "left"}.`),
@@ -82,17 +121,6 @@ export function chatFacts({ currency, month, categories, transactions }: BudgetS
 export function createAssistant({
   inbox, personId, telegram: { baseURL, chatId }, judge, voice, readRegister, wake, transcript,
 }: AssistantOptions, today: () => string, telegram = createTelegram(baseURL)) {
-  /** The speaking model names one listed category only after a real decision missed 70%. */
-  async function namedByBrain(charge: string, decision: CategoryDecision | undefined | void, ownerReply?: string): Promise<string | undefined> {
-    if (!decision || suggestion(decision) || !voice?.choose) return undefined;
-    try {
-      return await voice.choose(charge, decision.ranked.map(({ name }) => name), ownerReply);
-    } catch {
-      console.error("Category escalation failed. Keeping the decision model's list.");
-      return undefined;
-    }
-  }
-
   /** Ollama writes the spoken sentence and the decision model, when configured, rejects one that invents a fact. */
   async function phrase({ kind, text }: Card): Promise<string | null> {
     try {
@@ -110,21 +138,13 @@ export function createAssistant({
     const saved = inbox.note(card);
     if (saved) return saved;
 
-    const asksCategory = needsCategory.has(card.kind) && categoryNames.length > 1;
-    // Either model can be down. The template and an unranked list still work.
-    const [spoken, decision] = await Promise.all([
+    const [spoken, ranking] = await Promise.all([
       phrase(card),
-      asksCategory ? judge?.decide(card.text, categoryNames).catch(() => {
-        console.error("Category decision failed. Listing categories without a suggestion.");
-      }) : undefined,
+      needsCategory.has(card.kind)
+        ? rankCategories(card.text, categoryNames, { judge, voice })
+        : { categories: categoryNames, confidence: null },
     ]);
-    const picked = await namedByBrain(card.text, decision);
-    const ranked = decision?.ranked.map(({ name }) => name);
-    const note = {
-      spoken,
-      categories: picked && ranked ? [picked, ...ranked.filter((name) => name !== picked)] : ranked ?? categoryNames,
-      confidence: suggestion(decision)?.probability ?? null,
-    };
+    const note: CardNote = { spoken, ...ranking };
     inbox.saveNote(card, note);
     return note;
   }
@@ -143,7 +163,7 @@ export function createAssistant({
   async function sendCards(cards: Card[]) {
     const deadline = Date.now() + sendDeadlineMs;
     const { budget } = await readRegister();
-    const categoryNames = budget?.categories.filter(({ assignable }) => assignable !== false).map(({ name }) => name) ?? [];
+    const categoryNames = assignableNames(budget);
     const notes = await Promise.all(cards.map((card) => prepare(card, categoryNames)));
     for (const [index, card] of cards.entries()) {
       if (Date.now() > deadline) throw new Error("Telegram delivery ran out of time.");
@@ -202,7 +222,7 @@ export function createAssistant({
     if (needsCategory.has(card.kind)) {
       const exact = categories.find((name) => name.toLowerCase() === text.toLowerCase());
       const decision = exact ? undefined : await judge?.decide(card.text, categories, text).catch(() => undefined);
-      const picked = exact ? undefined : await namedByBrain(card.text, decision, text);
+      const picked = exact ? undefined : await namedByBrain(voice, card.text, decision, text);
       category = exact ?? suggestion(decision)?.name ?? picked ?? "";
     }
     inbox.answerBudget(personId, card.id, { action: "answer", rationale: text.slice(0, 1000), category: category.slice(0, 120) });

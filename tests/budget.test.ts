@@ -173,7 +173,8 @@ test("an invalid snapshot leaves open prompts intact, and rollover expires Novem
     const page = () => fetch(app.origin).then((response) => response.text());
     expect((await wake()).status).toBe(200);
     const original = await page();
-    expect(original.match(/action="\/budget\//g)).toHaveLength(4);
+    const open = /<li id="check-in-[^"]+" class="ticket/g;
+    expect(original.match(open)).toHaveLength(4);
 
     await writeFile(path, JSON.stringify({ accounts: [], budget: null }));
     expect((await wake()).status).toBe(503);
@@ -185,7 +186,7 @@ test("an invalid snapshot leaves open prompts intact, and rollover expires Novem
     const later = await page();
     expect(later).toContain("still uncategorized after 3 days");
     expect(later).toContain("No longer flagged in the latest budget check");
-    expect(later.match(/action="\/budget\//g)).toHaveLength(3);
+    expect(later.match(open)).toHaveLength(3);
 
     today = "2026-12-01";
     expect(await (await wake()).json()).toEqual({ created: 0 });
