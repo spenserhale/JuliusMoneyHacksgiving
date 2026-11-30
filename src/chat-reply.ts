@@ -89,7 +89,8 @@ const notices: Record<string, (place: Place, detail: string) => Notice> = {
   }),
 };
 
-function placeOf(ollama: OllamaConfig | undefined): Place {
+/** Where a chat question is sent. */
+export function placeOf(ollama: OllamaConfig | undefined): Place {
   if (ollama?.baseURL === "https://ollama.com") return "cloud";
   return ollama?.baseURL.startsWith("https://api.sprites.dev/") ? "sprite" : "local";
 }
