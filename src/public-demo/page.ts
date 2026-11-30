@@ -1,5 +1,6 @@
 import { demoName } from "../demo-person";
 import { createClips, cueList, renderClip, type Clip, type Cue } from "./clips";
+import { judgeOrigin } from "./proxy";
 import type { createSavingsDemo } from "./scenarios";
 import { storyRoutes, type StoryId } from "./story-routes";
 
@@ -182,7 +183,7 @@ export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): st
             <p class="small-label">No setup needed</p>
             <h3>Try in your browser.</h3>
             <p>Sign in as ${demoName}, review the spending, and try a renewal or budget check-in. Your choices stay in this browser.</p>
-            <a class="button-link" href="/web">Try the web demo <span aria-hidden="true">↗</span></a>
+            <a class="button-link" href="${judgeOrigin}/web">Try the web demo <span aria-hidden="true">↗</span></a>
             <span class="option-footnote">Runs on the hosted demo account.</span>
           </article>
           <article class="try-option source-option">

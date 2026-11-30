@@ -38,7 +38,7 @@ async function withDemo(run: (app: ReturnType<typeof startPublicDemoServer>, fol
 test("submission and web routes work without creating an owner inbox", () => withDemo(async (app, folder) => {
   const landing = await fetch(app.origin).then((response) => response.text());
   expect(landing).toContain('href="/stories/delivery"');
-  expect(landing).toContain('href="/web"');
+  expect(landing).toContain('href="https://hacksgiving.julius.money/web"');
   const delivery = await fetch(app.origin + "/stories/delivery");
   expect(delivery.status).toBe(200);
   expect(delivery.headers.get("Content-Type")).toContain("text/html");
