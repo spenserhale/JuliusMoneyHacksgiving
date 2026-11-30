@@ -3,6 +3,7 @@ import { demoName } from "../demo-person";
 import { escapeHtml } from "../page";
 import { nudge } from "../reachout";
 import { renewalPromptText, renewalWindowDays } from "../renewal-copy";
+import { judgeOrigin } from "./proxy";
 import { createSavingsDemo, sampleFacts } from "./scenarios";
 import { storyRoutes, type StoryId } from "./story-routes";
 
@@ -351,7 +352,7 @@ function renderStoryPage(story: StoryPage, siblings: readonly StoryPage[], sampl
   <header class="masthead landing-masthead">
     <nav class="wrap" aria-label="Main navigation">
       <a class="brand" href="/" aria-label="Julius Money home"><img src="/julius.png" width="38" height="38" alt="">Julius Money</a>
-      <div class="nav-links"><a href="/#${story.id}">Back to this story</a><a href="/web">Try Julius <span aria-hidden="true">↗</span></a></div>
+      <div class="nav-links"><a href="/#${story.id}">Back to this story</a><a href="${judgeOrigin}/web">Try Julius <span aria-hidden="true">↗</span></a></div>
     </nav>
   </header>
   <main id="main">

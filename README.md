@@ -6,7 +6,7 @@ Julius reads a register from Box on a Fly.io Sprite. He asks if an upcoming subs
 
 [hacksgiving.julius.money](https://hacksgiving.julius.money/) is the submission address. The main page is a scrolling explainer for judges: a DoorDash order against a home-cooked dinner, an HBO renewal alongside Netflix, a gas overage that has to come out of another category, a month that finishes on budget, and a chat answer with charts. Each scene shows the charge or overage, Julius's response, and an illustrative user reply, and links to a page that walks through the connectors behind it: `/stories/delivery`, `/stories/streaming`, `/stories/reallocation`, `/stories/goals`, and `/stories/data`. Those pages quote the check-in the register produces and say which connectors stay quiet. Its [fictional savings scenarios](src/public-demo/scenarios.ts), dated November 25, 2026, use the same vendored SDK selection rules as the inbox, with curated dialogue. All example prices are fictional USD amounts. The dinner cost is a sample ingredient estimate per serving, excluding equipment and time. The categories that can cover the gas overage are the sample household's choice.
 
-The final calls to action link to `/web` for a hands-on demo and [the repository](https://github.com/spenserhale/JuliusMoneyHacksgiving) for installation and setup. To run both pages locally with Bun:
+The final calls to action link to the hosted demo at <https://hacksgiving.julius.money/web>, also from a local copy, and to [the repository](https://github.com/spenserhale/JuliusMoneyHacksgiving) for installation and setup. To run both pages locally with Bun:
 
 ```sh
 bun install --frozen-lockfile
@@ -27,7 +27,7 @@ wrangler deploy --config wrangler.toml --env fixture --dry-run
 CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev --config wrangler.toml --env fixture --local --ip 127.0.0.1
 ```
 
-Open <http://127.0.0.1:8787/> and follow the link to the demo. The fixture preview accepts `Hacksgiving` and runs without a model connection. The hosted judge demo uses its own password. Static assets come from `dist/public-demo/`.
+Open <http://127.0.0.1:8787/> for the walkthrough and <http://127.0.0.1:8787/web> for the demo. The walkthrough's own links open the hosted demo. The fixture preview accepts `Hacksgiving` and runs without a model connection. The hosted judge demo uses its own password. Static assets come from `dist/public-demo/`.
 
 From a Cloudflare account with access to the `julius.money` zone, publish the same build with:
 
@@ -98,7 +98,7 @@ The build writes to `dist/public-demo/`. It includes only the static explanation
 python3 -m http.server 8081 --bind 127.0.0.1 --directory dist/public-demo
 ```
 
-Open <http://127.0.0.1:8081/>. The explanation runs without app configuration, a database, or provider access. To follow its hosted-demo call to action, use the public service above. The private inbox below remains separate. [Julius Money](https://julius.money/) · [Documentation](https://docs.julius.money/)
+Open <http://127.0.0.1:8081/>. The explanation runs without app configuration, a database, or provider access. Its call to action opens the hosted demo. The private inbox below remains separate. [Julius Money](https://julius.money/) · [Documentation](https://docs.julius.money/)
 
 ## Animated face in the public demo
 

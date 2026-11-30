@@ -89,7 +89,7 @@ test("public build emits only static sample assets even with live settings", asy
     expect(html).toContain('href="/stories/streaming"');
     expect(html).toContain('href="/stories/reallocation"');
     expect(html).toContain('href="/stories/goals"');
-    expect(html).toContain('href="/web"');
+    expect(html).toContain('href="https://hacksgiving.julius.money/web"');
     expect(html).toContain('<julius-face expression="skeptical" idle stylesheet="/face.css"');
     expect(html).toContain('href="https://github.com/spenserhale/JuliusMoneyHacksgiving"');
     expect(html).toContain("bun run demo:setup local");

@@ -30,7 +30,7 @@ test("the walkthrough offers check-ins without promising live chat", async () =>
   try {
     await buildPublicDemo(output);
     const html = await Bun.file(join(output, "index.html")).text();
-    expect(html).toContain('href="/web"');
+    expect(html).toContain('href="https://hacksgiving.julius.money/web"');
     expect(html).not.toContain("Use the builder’s demo account, Box register, and Ollama subscription.");
   } finally {
     await rm(output, { recursive: true, force: true });
