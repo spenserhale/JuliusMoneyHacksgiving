@@ -5,12 +5,13 @@ import { escapeHtml } from "../page";
 import { nudge } from "../reachout";
 import type { JuliusFace } from "./brand/rig/julius-face.js";
 import { monthEndMoment } from "./moments";
+import { renderPhone, type ClipParts, type Phone } from "./phone";
 import type { createSavingsDemo } from "./scenarios";
 import type { StoryId } from "./story-routes";
 
 /**
- * Looping mockups of the chat for the homepage stories. The motion is CSS keyframes in clips.css;
- * landing.ts only plays the face's cues, pauses clips that are off screen, and runs the Pause button.
+ * Looping mockups of the chat for the homepage stories, in a browser or on a phone. The motion is CSS
+ * keyframes in clips.css; landing.ts only plays the face's cues, pauses clips that are off screen, and runs the Pause button.
  * Every element's resting style is the last frame, so reduced motion shows the finished conversation.
  */
 interface SlipRow {
@@ -42,13 +43,13 @@ export interface Clip {
   id: StoryId;
   /** What his face does, matched to what is on screen. The last one is the resting face. */
   cues: readonly Cue[];
-  /** What happens before Julius speaks, for people who cannot see the clip. */
+  /** What happens before Julius speaks, for people who cannot see the clip. A phone's notification comes first. */
   opening: string;
   slipTitle?: string;
   settledTitle?: string;
   rows?: readonly SlipRow[];
-  /** A push notification opens the chat. */
-  push?: string;
+  /** A push notification opens the chat on a phone. */
+  phone?: Phone;
   /** Julius's question. Absent when you ask first. */
   prompt?: string;
   reply: string;
@@ -99,7 +100,7 @@ function moodLabels(clip: Clip): string {
     return label("d-ready", "Ready when you are") + label("d-typing", "Thinking…")
       + label("d-checking", checking) + label("d-ledger", ledger);
   }
-  const opening = clip.push ? label("w-0-20", "Ready when you are") + label("w-20-46", ledger) : label("w-0-46", ledger);
+  const opening = clip.phone ? label("w-0-20", "Ready when you are") + label("w-20-46", ledger) : label("w-0-46", ledger);
   return opening + label("w-46-60", "Thinking…") + label("w-60-74", checking);
 }
 
@@ -111,20 +112,23 @@ function richAnswer(text: string): string {
   );
 }
 
-export function renderClip(clip: Clip, caption: string, waiting = 0): string {
-  const resting = clip.cues.at(-1)![1];
-  const rows = clip.rows ?? [];
-  const first = clip.push ? 20 : 4;
-  const step = rows.length > 4 ? 3 : 6;
-  const name = `clip-${clip.id}`;
-  const description = [
-    clip.opening, clip.prompt && `Julius: ${clip.prompt}`, `${demoName}: ${clip.reply}`,
-    clip.closer && `Julius: ${clip.closer}`,
-    clip.desk && `In the inbox, ${demoName} presses ${clip.desk.buttons[0]}. ${clip.desk.result}`, clip.ending,
-  ].filter(Boolean).join(" ");
+/** The register slip. On a phone it waits for the app to open. */
+function renderSlip(clip: Clip): string {
+  if (!clip.rows) return "";
+  const first = clip.phone ? 20 : 4;
+  const step = clip.rows.length > 4 ? 3 : 6;
+  return `<div class="clip-slip in-${first}">
+            <p class="clip-slip-title">${swap(clip.slipTitle ?? "", clip.settledTitle)}</p>
+            <ul>
+          ${clip.rows.map((row, index) => renderRow(row, first + index * step)).join("\n          ")}
+            </ul>
+          </div>`;
+}
+
+function renderThread(clip: Clip): string {
   const thinking = '<p class="clip-julius clip-thinking"><i></i><i></i><i></i><span>Checking the ledger…</span></p>';
   const you = `<p class="clip-you in-61">${escapeHtml(clip.reply)}</p>`;
-  const thread = clip.answer ? `<div class="clip-scroll">
+  return clip.answer ? `<div class="clip-scroll">
                 ${you}
                 <div class="clip-answer">
                   ${thinking}
@@ -136,60 +140,93 @@ export function renderClip(clip: Clip, caption: string, waiting = 0): string {
                 ${thinking}
                 <p class="clip-julius in-74">${escapeHtml(clip.closer ?? "")}</p>
               </div>`;
-  const desk = clip.desk ? `
+}
+
+function renderDesk({ note, buttons: [press, other], result }: Desk): string {
+  return `
             <div class="clip-desk in-78"><b>Inbox</b>${swap(
-              `<span class="clip-desk-note">${escapeHtml(clip.desk.note)}</span><i class="clip-press">${escapeHtml(clip.desk.buttons[0])}</i>${clip.desk.buttons[1] ? `<i>${escapeHtml(clip.desk.buttons[1])}</i>` : ""}`,
-              `<i class="clip-check">✓</i> ${escapeHtml(clip.desk.result)}`,
-            )}</div>` : "";
-  return `<figure class="clip ${name}${clip.desk ? " clip-decides" : ""}" data-clip data-cues="${cueList(clip.cues)}">
-      <div class="clip-view" role="img" aria-label="${attribute(description)}">
-        <div class="clip-app">
+              `<span class="clip-desk-note">${escapeHtml(note)}</span><i class="clip-press">${escapeHtml(press)}</i>${other ? `<i>${escapeHtml(other)}</i>` : ""}`,
+              `<i class="clip-check">✓</i> ${escapeHtml(result)}`,
+            )}</div>`;
+}
+
+function renderParts(clip: Clip, waiting: number): ClipParts {
+  return {
+    face: `<div class="clip-arch"><i class="clip-ring"></i><julius-face expression="${clip.cues.at(-1)![1]}" idle stylesheet="/face.css" decorative><img src="${clip.pleased ? "/julius-pleased.svg" : "/julius.png"}" alt="" width="184" height="184"></julius-face></div>`,
+    mood: `<p class="clip-mood"><i class="clip-waves"><i></i><i></i><i></i></i><span class="clip-labels">${moodLabels(clip)}</span></p>`,
+    slip: renderSlip(clip),
+    thread: renderThread(clip),
+    composer: (placeholder) => `<div class="clip-composer">
+              <p><span class="clip-placeholder">${placeholder}</span><span class="clip-typed">${escapeHtml(clip.reply)}</span></p>
+              <span class="clip-send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></span>
+            </div>`,
+    desk: clip.desk ? renderDesk(clip.desk) : "",
+    waiting,
+  };
+}
+
+function renderBrowser({ face, mood, slip, thread, composer, desk, waiting }: ClipParts): string {
+  return `<div class="clip-app">
           <div class="clip-rail">
             <p class="clip-bar-top"><b>Julius Money</b></p>
-            <div class="clip-arch"><i class="clip-ring"></i><julius-face expression="${resting}" idle stylesheet="/face.css" decorative><img src="${clip.pleased ? "/julius-pleased.svg" : "/julius.png"}" alt="" width="184" height="184"></julius-face></div>
-            <p class="clip-mood"><i class="clip-waves"><i></i><i></i><i></i></i><span class="clip-labels">${moodLabels(clip)}</span></p>
+            ${face}
+            ${mood}
             <p class="clip-views"><span>Inbox${waiting ? `<b>${waiting}</b>` : ""}</span><span class="clip-current">Chat</span></p>
           </div>
-${rows.length ? `          <div class="clip-slip in-${first}">
-            <p class="clip-slip-title">${swap(clip.slipTitle ?? "", clip.settledTitle)}</p>
-            <ul>
-          ${rows.map((row, index) => renderRow(row, first + index * step)).join("\n          ")}
-            </ul>
-          </div>
-` : ""}          <div class="clip-canvas">
+          ${slip}
+          <div class="clip-canvas">
             <p class="clip-head"><b>Chat</b></p>
             <div class="clip-thread">
               <p class="clip-empty"><b>Welcome, ${demoName}.</b><span>Ask about the money. I read the register and answer from it.</span></p>
               ${thread}
             </div>
-            <div class="clip-composer">
-              <p><span class="clip-placeholder">Ask Julius anything about your budget…</span><span class="clip-typed">${escapeHtml(clip.reply)}</span></p>
-              <span class="clip-send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></span>
-            </div>${desk}
-          </div>${clip.push ? `
-          <div class="clip-push"><img src="/julius.png" alt="" width="40" height="40"><p><b>Julius Money</b><span>${escapeHtml(clip.push)}</span></p></div>` : ""}
+            ${composer("Ask Julius anything about your budget…")}${desk}
+          </div>
           <span class="clip-cursor"><svg viewBox="0 0 24 24"><path d="M4 2v18l5-5 3.2 7 3-1.4L12 14h7z"/></svg></span>
-        </div>
+        </div>`;
+}
+
+function describeClip(clip: Clip): string {
+  return [
+    clip.phone && `A notification lands on the ${clip.phone.screen} screen of ${demoName}’s phone. ${clip.phone.push} Tapping it opens the chat.`,
+    clip.opening, clip.prompt && `Julius: ${clip.prompt}`, `${demoName}: ${clip.reply}`,
+    clip.closer && `Julius: ${clip.closer}`,
+    clip.desk && `In the inbox, ${demoName} presses ${clip.desk.buttons[0]}. ${clip.desk.result}`, clip.ending,
+  ].filter(Boolean).join(" ");
+}
+
+export function renderClip(clip: Clip, caption: string, waiting = 0): string {
+  const parts = renderParts(clip, waiting);
+  const classes = ["clip", `clip-${clip.id}`, clip.phone && `clip-phone clip-on-${clip.phone.screen}`, clip.desk && "clip-decides"];
+  return `<figure class="${classes.filter(Boolean).join(" ")}" data-clip data-cues="${cueList(clip.cues)}">
+      <div class="clip-view" role="img" aria-label="${attribute(describeClip(clip))}">
+        ${clip.phone ? renderPhone(clip.phone, parts) : renderBrowser(parts)}
       </div>
       <figcaption><span><span aria-hidden="true">✓</span> ${caption}</span><button type="button" class="quiet" data-motion-toggle="this clip" aria-label="Pause this clip" hidden>Pause</button></figcaption>
     </figure>`;
 }
 
+function dayName(date: string): string {
+  return new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" })
+    .format(new Date(`${date}T00:00:00Z`));
+}
+
 export function createClips(
-  { renewals, budget, delivery, subscriptions, reallocation, goals, data }: ReturnType<typeof createSavingsDemo>,
+  { sampleDate, renewals, budget, delivery, subscriptions, reallocation, goals, data }: ReturnType<typeof createSavingsDemo>,
 ): Record<StoryId, Clip> {
   const required = (text: string | undefined, label: string) => {
     if (!text) throw new Error(`Missing ${label} for a homepage clip.`);
     return text;
   };
   const monthEnd = monthEndMoment();
+  // The clocks read seven past the hour because that is when the Worker wakes him (wrangler.heartbeat.toml).
   return {
     delivery: {
       id: "delivery",
       // The charge lands, then the look.
       cues: [[0, "welcome"], [20, "surprised"], [27, "skeptical"], [46, "thinking"], [74, "neutral"]],
-      opening: "A push notification opens the chat. The register shows the DoorDash charge beside dinner at home.",
-      push: nudge(budget.length + renewals.length) + ".",
+      opening: "The register shows the DoorDash charge beside dinner at home.",
+      phone: { screen: "lock", date: dayName(sampleDate), clock: "6:07", push: nudge(budget.length + renewals.length) + "." },
       slipTitle: "From the register",
       rows: [
         { label: delivery.payee, amount: delivery.spent },
@@ -241,8 +278,8 @@ export function createClips(
       id: "goals",
       // The frown goes as the ticks add up.
       cues: [[0, "skeptical"], [10, "neutral"], [20, "pleased"], [46, "welcome"], [60, "thinking"], [74, "pleased"]],
-      opening: `A month-end notification opens the chat. All ${goals.count} categories are ticked off for November, and Julius changes from a skeptical look to a smile.`,
-      push: monthEnd.line,
+      opening: `All ${goals.count} categories are ticked off for November, and Julius changes from a skeptical look to a smile.`,
+      phone: { screen: "home", clock: "9:07", push: monthEnd.line },
       slipTitle: "November, closed",
       rows: goals.rows.map(({ name, left }) => ({ label: name, amount: left, checked: true })),
       prompt: monthEnd.message,
