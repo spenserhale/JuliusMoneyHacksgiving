@@ -15,7 +15,7 @@ The page is served on `127.0.0.1`. `GET /` returns the page. `GET /context` retu
 
 `GET /context` lists installed voice models and decision models, whether the Sprites CLI is signed in, and whether a Telegram token, a TypeSafe key, an Ollama key, or a Box file id is already saved. It does not include the saved value.
 
-Defaults are a Fly.io Sprite, categories off unless a local decision model is installed (then the smallest), and voice local when a local model is installed, otherwise off. Cloud voice defaults to `deepseek-v4.1-flash`. The public address stays unchecked until the person checks it.
+Defaults are a Fly.io Sprite, categories off unless a local decision model is installed (then the smallest), and voice local when a local model is installed, otherwise off. Cloud voice defaults to `mimo-v2.6-flash`. The public address stays unchecked until the person checks it.
 
 `bun run demo:setup` with a terminal and no target serves that page and opens it. `local`, `sprite`, `status`, `--json`, and `--terminal` do not. `apply` reads the block on stdin. A secret passed as an argument is rejected and not written.
 

@@ -230,7 +230,7 @@ test("a custom TypeSafe connector is the recommended Sprite decision provider", 
   const saved = parseEnv(await readFile(join(directory, ".env.sprite"), "utf8"));
   expect([saved.get("DECISION_PROVIDER"), saved.get("DECISION_MODEL")]).toEqual(["typesafe", "jev-latest"]);
   expect(saved.get("TYPESAFE_GATEWAY_URL")).toBe("https://api.sprites.dev/v1/gateway/custom_api/conn_ts");
-  expect(saved.get("OLLAMA_MODEL")).toBe("deepseek-v4.1-flash");
+  expect(saved.get("OLLAMA_MODEL")).toBe("mimo-v2.6-flash");
 }));
 
 test("a chosen Sprite decision provider needs its connector even with --yes", () => withDirectory(async (directory) => {
