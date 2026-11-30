@@ -522,6 +522,34 @@ import "/rig/julius-face.js";
     });
   }
 
+  // Effort slider behind the brain button. The choice is remembered on this browser.
+  const effort = form ? form.querySelector("[data-effort]") : null;
+  const effortRange = effort ? effort.querySelector("input") : null;
+  if (effort && effortRange) {
+    const stops = effort.querySelectorAll(".effort-stops i");
+    const summary = effort.querySelector("summary");
+    effortRange.addEventListener("input", () => {
+      const { label, name } = stops[effortRange.valueAsNumber].dataset;
+      effort.dataset.level = effortRange.value;
+      effort.querySelector("[data-effort-label]").textContent = label;
+      effort.querySelector("[data-effort-name]").textContent = name;
+      effort.querySelector(".effort-track").style.setProperty("--at", String(effortRange.valueAsNumber / (stops.length - 1)));
+      effortRange.setAttribute("aria-valuetext", label + ", " + name);
+      summary.setAttribute("aria-label", "Effort: " + label);
+      document.cookie = "julius_effort=" + effortRange.value + "; Path=/; Max-Age=2592000; SameSite=Strict"
+        + (location.protocol === "https:" ? "; Secure" : "");
+    });
+    document.addEventListener("pointerdown", (event) => {
+      if (!effort.contains(event.target)) effort.open = false;
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && effort.open) {
+        effort.open = false;
+        summary.focus();
+      }
+    });
+  }
+
   // Settings modal toggle.
   const settings = document.querySelector("[data-settings-modal]");
   const toggleSettings = (open) => {
@@ -559,6 +587,7 @@ import "/rig/julius-face.js";
         return;
       }
       submitting = true;
+      if (effort) effort.open = false;
       clearTimeout(idleTimer);
       root.dataset.submitting = "true";
       root.dataset.typing = "true";
@@ -600,7 +629,9 @@ import "/rig/julius-face.js";
           whoMarkup +
           '<div data-slot="bubble" class="thinking-bubble">' +
           '<span class="thinking-dots" aria-label="Julius is thinking"><i></i><i></i><i></i></span>' +
-          '<span class="thinking-copy">Checking the ledger…</span>' +
+          '<span class="thinking-copy">' +
+          (effortRange && effortRange.valueAsNumber > 0 ? "Thinking it through. This can take a minute…" : "Checking the ledger…") +
+          '</span>' +
           '</div></div>';
         scrollerContent.appendChild(thinkingRow);
         scrollToEnd(true);

@@ -13,9 +13,10 @@ import {
 } from "./chat";
 import { ownerReply } from "./chat-reply";
 import { localOllamaURL, readConfig, type Config } from "./config";
+import { effortCookie, effortTiers, pickEffort } from "./effort";
 import type { Fetch } from "./http";
 import { Inbox, type BudgetReply } from "./inbox";
-import { discoverLocalModels } from "./ollama";
+import { createVoice, discoverLocalModels } from "./ollama";
 import { renderInbox } from "./page";
 import { createWebPushReachout, pingCatchUp, PushStore, validatePushSubscription } from "./push";
 import {
@@ -93,6 +94,7 @@ export function startServer(
   const bootId = randomUUID();
   const devClients = new Set<ReadableStreamDefaultController<Uint8Array>>();
   const { judge, voice } = assistantProviders(config);
+  const efforts = effortTiers(config.ollama);
   const wakeToken = digest(config.wakeToken);
   const webhookSecret = config.telegram?.webhookSecret ? digest(config.telegram.webhookSecret) : undefined;
   const webPushReachout = push && !config.telegram && !(config.mode === "sprite" && config.slack)
@@ -229,6 +231,7 @@ export function startServer(
     error?: string,
     draft?: string,
     requestUrl?: string,
+    effort?: string,
   ): Response {
     const { threadId, readOnly, explicitWeb } = resolveActiveThread(session, requestUrl);
     const formAction = explicitWeb ? `/chat?thread=${threadId}` : "/chat";
@@ -238,6 +241,8 @@ export function startServer(
       activeId: threadId,
       defaultSessionId: session,
       connection: connectionLabel(config.ollama, config.decision),
+      efforts,
+      effort: pickEffort(efforts, effort),
       draft,
       error,
       readOnly,
@@ -253,7 +258,7 @@ export function startServer(
     if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
     const session = browserSession(request);
     const parsed = await readChatPost(request);
-    if ("error" in parsed) return chatPage(session, origin, 400, parsed.error, parsed.draft, request.url);
+    if ("error" in parsed) return chatPage(session, origin, 400, parsed.error, parsed.draft, request.url, effortCookie(request.headers.get("Cookie")));
 
     const requested = new URL(request.url).searchParams.get("thread");
     const targetThread = requested && chat.isWebThreadOf(requested, session)
@@ -271,8 +276,9 @@ export function startServer(
       registerFailed = true;
       console.error("Register source read failed.");
     }
+    const ollama = efforts[pickEffort(efforts, parsed.effort)]?.ollama ?? config.ollama;
     const replies = await ownerReply({
-      voice, ollama: config.ollama, facts, registerFailed, sprite: config.mode === "sprite", question: parsed.message,
+      voice: ollama && createVoice(ollama), ollama, facts, registerFailed, sprite: config.mode === "sprite", question: parsed.message,
       // A model that reads its own error messages starts repeating them.
       history: earlier.flatMap(({ role, text }) => role === "notice" ? [] : [{ role, content: text }]),
     });
@@ -587,9 +593,12 @@ export function startServer(
         }
 
         if (url.pathname === "/chat") {
-          if (request.method === "GET") return chatPage(browserSession(request), origin, 200, undefined, undefined, request.url);
+          if (request.method === "GET") {
+            return chatPage(browserSession(request), origin, 200, undefined, undefined, request.url, effortCookie(request.headers.get("Cookie")));
+          }
           if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
-          listener.timeout(request, 120);
+          // Longer than the slowest effort may take.
+          listener.timeout(request, 240);
           return postChat(request, origin);
         }
 

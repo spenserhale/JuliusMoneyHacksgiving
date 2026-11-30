@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { DecisionConfig } from "./decision";
+import type { EffortTier } from "./effort";
 import type { OllamaConfig } from "./ollama";
 import { fixChatUrl, renderNotice } from "./chat-reply";
 import { renderAssistantContent } from "./chat-rich";
@@ -66,16 +67,19 @@ export function chatCookie(id: string, secure: boolean): string {
   return secure ? `${base}; Secure` : base;
 }
 
-export async function readChatPost(request: Request): Promise<{ message: string } | { error: string; draft: string }> {
+export async function readChatPost(
+  request: Request,
+): Promise<{ message: string; effort: string | null } | { error: string; draft: string }> {
   const contentType = request.headers.get("Content-Type")?.split(";")[0];
   if (contentType !== "application/x-www-form-urlencoded") {
     return { error: "Send the question from the chat page.", draft: "" };
   }
-  const draft = new URLSearchParams(await request.text()).get("message") ?? "";
+  const form = new URLSearchParams(await request.text());
+  const draft = form.get("message") ?? "";
   const message = draft.trim();
   if (!message) return { error: "Write a question first.", draft };
   if (message.length > maxQuestion) return { error: "Keep the question under 1000 characters.", draft: message.slice(0, maxQuestion) };
-  return { message };
+  return { message, effort: form.get("effort") };
 }
 
 function clip(text: string, fallback: string): string {
@@ -310,6 +314,35 @@ const plusIconSvg = `<svg viewBox="0 0 24 24" width="16" height="16" fill="none"
   <path d="M12 5v14"></path><path d="M5 12h14"></path>
 </svg>`;
 
+const brainIconSvg = `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"></path>
+  <path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"></path>
+  <path d="M15 13a4.5 4.5 0 0 1-3-4 4.5 4.5 0 0 1-3 4"></path>
+  <path d="M17.599 6.5a3 3 0 0 0 .399-1.375"></path><path d="M6.003 5.125A3 3 0 0 0 6.401 6.5"></path>
+  <path d="M3.477 10.896a4 4 0 0 1 .585-.396"></path><path d="M19.938 10.5a4 4 0 0 1 .585.396"></path>
+  <path d="M6 18a4 4 0 0 1-1.967-.516"></path><path d="M19.967 17.484A4 4 0 0 1 18 18"></path>
+</svg>`;
+
+/** The brain button and its slider. The slider is a form field, so each question carries its own effort. */
+function effortSlider(tiers: readonly EffortTier[], index: number): string {
+  const tier = tiers[index];
+  if (!tier) return "";
+  const attr = (text: string) => escapeHtml(text).replaceAll('"', "&quot;");
+  const top = tiers.length - 1;
+  return `<details class="effort" data-effort data-level="${index}">
+              <summary aria-label="Effort: ${attr(tier.label)}" title="Effort">${brainIconSvg}</summary>
+              <div class="effort-panel">
+                <p class="effort-label" data-effort-label>${escapeHtml(tier.label)}</p>
+                <p class="effort-name" data-effort-name>${escapeHtml(tier.name)}</p>
+                <div class="effort-track" style="--at:${index / top}">
+                  <span class="effort-stops" aria-hidden="true">${tiers.map(({ label, name }) =>
+                    `<i data-label="${attr(label)}" data-name="${attr(name)}"></i>`).join("")}</span>
+                  <input type="range" name="effort" min="0" max="${top}" step="1" value="${index}" autocomplete="off" aria-label="Effort" aria-valuetext="${attr(`${tier.label}, ${tier.name}`)}">
+                </div>
+              </div>
+            </details>`;
+}
+
 function messageRow(message: ChatMessage, index: number, isLast: boolean, question?: string): string {
   const id = isLast ? ' id="end"' : "";
   const delay = Math.min(index, 8) * 35;
@@ -346,7 +379,7 @@ function promptChips(): string {
 /** Studio Stage chat layout with live <julius-face> rig, New chat support, and Settings modal. */
 export function renderChat({
   messages, threads = [], activeId = "", defaultSessionId = "", connection, draft = "", error, readOnly = false,
-  signedIn = false, pushEnabled = false, devReload = false, formAction = "/chat",
+  signedIn = false, pushEnabled = false, devReload = false, formAction = "/chat", efforts = [], effort = 0,
 }: {
   messages: ChatMessage[];
   threads?: ThreadSummary[];
@@ -360,6 +393,9 @@ export function renderChat({
   pushEnabled?: boolean;
   devReload?: boolean;
   formAction?: string;
+  efforts?: readonly EffortTier[];
+  /** Index into efforts. */
+  effort?: number;
 }): string {
   const isEmpty = messages.length === 0;
   const initialMood = isEmpty ? "welcome" : "skeptical";
@@ -773,7 +809,7 @@ export function renderChat({
       transform: translateY(-2px); box-shadow: 0 4px 12px rgba(53, 84, 63, .12);
     }
     .composer-form {
-      display: flex; align-items: flex-end; gap: .6rem;
+      position: relative; display: flex; align-items: flex-end; gap: .6rem; min-width: 0;
       padding: .5rem .55rem .5rem 1.1rem; background: var(--surface);
       border: 1.5px solid #cfc6b6; border-radius: 1.4rem;
       box-shadow: 0 10px 30px rgba(37, 37, 30, .09);
@@ -799,6 +835,50 @@ export function renderChat({
     }
     .send-btn:disabled { opacity: .6; cursor: wait; }
     .send-btn svg { width: 18px; height: 18px; }
+    /* Effort: brain button and slider */
+    .effort { flex: none; }
+    .effort summary {
+      width: 42px; height: 42px; border-radius: 999px; display: grid; place-items: center;
+      color: var(--muted); cursor: pointer; list-style: none; transition: background .18s ease, color .18s ease;
+    }
+    .effort summary::-webkit-details-marker { display: none; }
+    .effort summary:hover, .effort[open] summary { background: var(--sage); }
+    .effort summary:focus-visible, .effort input:focus-visible { outline: 2.5px solid var(--copper); outline-offset: 2px; }
+    .effort[data-level="1"] summary { color: var(--forest); }
+    .effort[data-level="2"] summary { color: var(--copper); }
+    .effort-panel {
+      position: absolute; z-index: 20; right: 0; bottom: calc(100% + .6rem); width: min(17rem, 100%);
+      padding: .95rem 1.1rem 1.1rem; text-align: center;
+      background: var(--surface); border: 1px solid var(--rule); border-radius: 1.25rem;
+      box-shadow: 0 16px 40px rgba(37, 37, 30, .18); animation: msgRise .22s cubic-bezier(.22, 1, .36, 1) both;
+    }
+    .effort-label { font: 600 1.15rem/1.2 var(--font-serif); color: var(--forest-deep); }
+    .effort-name { margin-top: .1rem; font-size: .84rem; color: var(--muted); }
+    .effort-track {
+      --thumb: 34px; position: relative; height: 26px; margin-top: 1rem; border-radius: 999px;
+      border: 1px solid var(--rule);
+      background: linear-gradient(var(--forest), var(--forest)) no-repeat left / calc(var(--thumb) / 2 + var(--at) * (100% - var(--thumb))) 100%, var(--paper-deep);
+      transition: background-size .18s ease;
+    }
+    .effort-stops {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 calc(var(--thumb) / 2 - 3px); pointer-events: none;
+    }
+    .effort-stops i { width: 6px; height: 6px; border-radius: 999px; background: #a89f8d; }
+    .effort-track input {
+      -webkit-appearance: none; appearance: none; position: absolute; left: 0; top: 50%; width: 100%; height: 44px;
+      margin: 0; transform: translateY(-50%); background: transparent; border-radius: 999px; cursor: pointer;
+    }
+    .effort-track input::-webkit-slider-runnable-track { height: var(--thumb); background: transparent; }
+    .effort-track input::-moz-range-track { height: var(--thumb); background: transparent; }
+    .effort-track input::-webkit-slider-thumb {
+      -webkit-appearance: none; width: var(--thumb); height: var(--thumb); border-radius: 999px;
+      background: #fff; border: 1px solid #cfc6b6; box-shadow: 0 2px 8px rgba(37, 37, 30, .22);
+    }
+    .effort-track input::-moz-range-thumb {
+      box-sizing: border-box; width: var(--thumb); height: var(--thumb); border-radius: 999px;
+      background: #fff; border: 1px solid #cfc6b6; box-shadow: 0 2px 8px rgba(37, 37, 30, .22);
+    }
     .error-banner { margin: .35rem 0 0; color: var(--danger); font-size: .88rem; font-weight: 650; }
     .readonly-note {
       padding: .75rem 1rem; border-radius: .9rem; background: var(--surface); border: 1px solid var(--rule);
@@ -959,6 +1039,7 @@ export function renderChat({
               <label class="sr-only" for="message">Message</label>
               <textarea id="message" name="message" maxlength="${maxQuestion}" rows="1" required autofocus placeholder="Ask Julius anything about your budget…">${escapeHtml(draft)}</textarea>
               <span class="char-count" data-char-count></span>
+              ${effortSlider(efforts, effort)}
               <button class="send-btn" type="submit" aria-label="Send message">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M12 19V5"></path><path d="m5 12 7-7 7 7"></path>

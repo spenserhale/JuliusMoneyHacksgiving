@@ -8,6 +8,8 @@ export interface OllamaConfig {
   apiKey?: string;
   model: string;
   timeoutMs: number;
+  /** A thinking level the model lists in /api/show. Only web chat answers use it. */
+  think?: string;
 }
 
 export interface LocalOllamaDiscovery {
@@ -216,11 +218,12 @@ export function createVoice(config: OllamaConfig, fetch?: Fetch): Voice & Requir
   async function complete(
     messages: { role: "system" | "user" | "assistant"; content: string }[],
     options = { temperature: 0.4, num_predict: 200 },
+    think: string | false = false,
   ): Promise<string> {
     const result = await postJson(`${config.baseURL}/api/chat`, {
       model: config.model,
       stream: false,
-      think: false,
+      think,
       options,
       messages,
     }, { provider: "Ollama", fetch, headers: bearer(config.apiKey), timeoutMs: config.timeoutMs }) as {
@@ -249,7 +252,8 @@ export function createVoice(config: OllamaConfig, fetch?: Fetch): Voice & Requir
       { role: "system", content: threadInstructions },
       ...prior,
       { role: "user", content: `FACTS\n${facts}\n\nOWNER MESSAGE\n${question.slice(0, maxTurnChars)}` },
-    ], { temperature: 0.35, num_predict: 700 });
+      // Thinking counts toward num_predict. The two thinking models used up to 4,900 tokens on the sample budget.
+    ], { temperature: 0.35, num_predict: config.think ? 16_000 : 700 }, config.think);
     // Paused: isGroundedThread hid correct answers. The web chat flags an unmatched amount instead.
     return answer || undefined;
   }
