@@ -316,6 +316,15 @@ export class Inbox implements RenewalMessenger<InboxReply> {
     if (budget) return { id, kind: budget.kind, text: budget.text, open: budget.status === "open" };
   }
 
+  /** The transaction a purchase card asks about. */
+  purchaseId(personId: string, id: string): string | undefined {
+    const row = this.db.query<{ key: string }, [string, string]>(
+      "SELECT check_in_key AS key FROM budget_inbox WHERE person_id = ? AND id = ? AND kind <> 'overbudget'",
+    ).get(personId, id);
+    const parts: unknown = row && JSON.parse(row.key);
+    return Array.isArray(parts) && typeof parts[2] === "string" ? parts[2] : undefined;
+  }
+
   openCards(personId: string): Card[] {
     const ids = [
       ...this.list(personId).filter(({ keptAt }) => keptAt === null),

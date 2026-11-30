@@ -1,3 +1,4 @@
+import type { Approval } from "./approvals";
 import type { BudgetEntry, InboxEntry } from "./inbox";
 
 export function escapeHtml(text: string): string {
@@ -38,11 +39,45 @@ function renderBudgetCard(entry: BudgetEntry, replyError: boolean): string {
   </li>`;
 }
 
+const approvalLabels: Partial<Record<Approval["status"], string>> = {
+  approved: "Approved, not finished yet",
+  applied: "Done",
+  denied: "Denied",
+  refused: "Not done",
+  expired: "Expired",
+};
+
+function renderApprovals({ pending, recent }: ApprovalList): string {
+  if (!pending.length && !recent.length) return "";
+  const waiting = pending.map(({ id, text }) => `<li id="approval-${id}">
+    <h3>Needs your approval</h3>
+    <p class="receipt">${escapeHtml(text)}</p>
+    <form method="post" action="/approvals/${id}" class="actions">
+      <button name="decision" value="approve">Approve</button>
+      <button class="secondary" name="decision" value="deny">Deny</button>
+    </form>
+  </li>`).join("");
+  const settled = recent.map(({ id, text, status, result }) => `<li id="approval-${id}">
+    <p class="receipt">${escapeHtml(result ?? text)}</p>
+    <span class="saved">${approvalLabels[status] ?? ""}</span>
+  </li>`).join("");
+  return `<section>
+      <h2>Changes</h2>
+      <p class="muted section-note">Julius asks first. Nothing here happens until you approve it.</p>
+      <ul>${waiting}${settled}</ul>
+    </section>`;
+}
+
+export interface ApprovalList {
+  pending: Approval[];
+  recent: Approval[];
+}
+
 export function renderInbox(
   entries: InboxEntry[],
   budget: BudgetEntry[],
   replyErrorId?: string,
-  options?: { signedIn?: boolean; pushEnabled?: boolean; devReload?: boolean },
+  options?: { signedIn?: boolean; pushEnabled?: boolean; devReload?: boolean; changes?: ApprovalList; activity?: boolean },
 ): string {
   const pending = entries.filter(({ keptAt }) => keptAt === null).length
     + budget.filter(({ status }) => status === "open").length;
@@ -165,6 +200,7 @@ export function renderInbox(
       <p class="muted">${pending === 1 ? "1 check-in needs your answer" : `${pending} check-ins need your answer`}. None of this gets cheaper sitting here.</p>
       <nav>
         <a href="/chat">Chat</a>
+        ${options?.activity ? '<a href="/activity">Activity</a>' : ""}
         ${signedIn ? '<form class="logout" method="post" action="/logout"><button class="link-btn" type="submit">Sign out</button></form>' : ""}
       </nav>
       ${pushEnabled ? `<div class="push-bar" data-push-controls>
@@ -176,6 +212,7 @@ export function renderInbox(
         </div>
       </div>` : ""}
     </header>
+    ${options?.changes ? renderApprovals(options.changes) : ""}
     <section>
       <h2>Renewals</h2>
       ${entries.length
@@ -184,7 +221,9 @@ export function renderInbox(
     </section>
     ${budgetCards ? `<section>
       <h2>Budget</h2>
-      <p class="muted section-note">Answers and category suggestions stay in this inbox. Your budget and Box register are read-only here.</p>
+      <p class="muted section-note">${options?.changes
+        ? "Julius asks before he files a purchase or moves money."
+        : "Answers and category suggestions stay in this inbox. Your budget and Box register are read-only here."}</p>
       <ul>${budgetCards}</ul>
     </section>` : ""}
   </main>

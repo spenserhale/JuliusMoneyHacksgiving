@@ -5,15 +5,17 @@ import { createBudgetFileSource, type BudgetSource, type RenewalSource } from "@
 import { createYnabBudgetSource } from "@julius-money/ynab";
 import type { Config } from "./config";
 import { parseRegister, type Register } from "./register";
+import { createDeltaFetch } from "./ynab-delta";
 
 export type { Register } from "./register";
 
-export function createRegisterSource(config: Config): RegisterSource {
+/** `deltaPath` is the database that keeps YNAB's purchases between reads. Without it each read is complete. */
+export function createRegisterSource(config: Config, deltaPath?: string): RegisterSource {
   const fetchFile = (url: string, init: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
   const register = config.mode === "local"
     ? createFixtureSource({ path: config.registerPath })
     : createBoxSource({ connectionId: config.box.connectionId, fileId: config.box.fileId, fetch: fetchFile });
-  const budget = budgetSource(config, fetchFile);
+  const budget = budgetSource(config, fetchFile, deltaPath);
   if (!budget) return register;
   // Categories live in the budget file. The register keeps renewals only.
   return withRenewals(register.sourceId, async () => {
@@ -22,15 +24,14 @@ export function createRegisterSource(config: Config): RegisterSource {
   });
 }
 
-function budgetSource(config: Config, fetchFile: FetchFile): BudgetSource | undefined {
+function budgetSource(config: Config, fetchFile: FetchFile, deltaPath?: string): BudgetSource | undefined {
   if (config.mode === "local") {
     return config.budgetPath ? createBudgetFixtureSource({ path: config.budgetPath }) : undefined;
   }
   if (config.ynab) {
-    return createYnabBudgetSource({
-      ...config.ynab,
-      fetch: (url, init) => fetchFile(url, init),
-    });
+    const read = (url: string, init: RequestInit) => fetchFile(url, init);
+    const { connectionId, planId } = config.ynab;
+    return createYnabBudgetSource({ connectionId, planId, fetch: deltaPath ? createDeltaFetch(deltaPath, read) : read });
   }
   const { budgetFileId } = config.box;
   return budgetFileId

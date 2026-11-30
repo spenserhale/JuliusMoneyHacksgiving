@@ -75,7 +75,7 @@ A custom file is the household's category list when no budget vendor holds it. E
 
 ## YNAB connector
 
-Set `YNAB_CONNECTION_ID` and `YNAB_PLAN_ID` on a Sprite when the categories live in YNAB. Leave `BOX_BUDGET_FILE_ID` unset. The connection is a Sprites custom API connector: base URL `https://api.ynab.com`, header auth, `Bearer` prefix, and a read-only personal access token stored in Sprites. Julius calls the gateway and does not put the token in the Sprite. Renewals still come from the Box register. A local run uses `BUDGET_PATH` instead of this connector.
+Set `YNAB_CONNECTION_ID` and `YNAB_PLAN_ID` on a Sprite when the categories live in YNAB. Leave `BOX_BUDGET_FILE_ID` unset. The connection is a Sprites custom API connector: base URL `https://api.ynab.com`, header auth, `Bearer` prefix, and a personal access token stored in Sprites. YNAB's API documents a read-only scope for OAuth tokens and none for personal ones, so Julius's code, not the token, keeps this read-only. It writes only with `CHANGES=approve` and a `YNAB_WRITE_PLAN_ID` that repeats `YNAB_PLAN_ID`. Julius calls the gateway and does not put the token in the Sprite. Renewals still come from the Box register. A local run uses `BUDGET_PATH` instead of this connector.
 
 ## Sprite download
 
