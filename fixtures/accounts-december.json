@@ -1,0 +1,37 @@
+{
+  "accounts": [
+    {
+      "id": "fictional-household",
+      "name": "Fictional Household",
+      "renewals": [
+        {
+          "id": "movie-club-2026-12",
+          "service": "Movie Club",
+          "amountMinor": 1499,
+          "currency": "USD",
+          "renewalDate": "2026-12-06"
+        }
+      ]
+    }
+  ],
+  "budget": {
+    "currency": "USD",
+    "month": "2026-12",
+    "transactions": [
+      {
+        "id": "cafe-2026-12-01",
+        "date": "2026-12-01",
+        "payee": "Daybreak Cafe",
+        "outflowMinor": 650,
+        "categoryId": null
+      }
+    ],
+    "categories": [
+      { "id": "rent", "name": "Rent", "availableMinor": 145000 },
+      { "id": "utilities", "name": "Utilities", "availableMinor": 8500 },
+      { "id": "groceries", "name": "Groceries", "availableMinor": 45000 },
+      { "id": "dining", "name": "Dining", "availableMinor": 6000 },
+      { "id": "books", "name": "Books", "availableMinor": 2500 }
+    ]
+  }
+}
