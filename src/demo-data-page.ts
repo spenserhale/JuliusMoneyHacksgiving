@@ -13,8 +13,8 @@ interface Context {
 }
 
 const notices: Record<string, string> = {
-  restored: "Done. Every sample charge is back where it started, and catch-up starts over.",
-  partial: "Some sample charges could not be put back. A charge split or edited in YNAB has to be fixed there.",
+  restored: "Done. Every sample charge and budget amount is back where it started, and catch-up starts over.",
+  partial: "Some of it could not be put back. A charge split or edited in YNAB has to be fixed there.",
   added: "Added. Catch-up will ask about it.",
   skipped: "It is the next day.",
   pinged: "Sent to every device that accepted alerts.",
@@ -46,7 +46,7 @@ function button(action: string, label: string, secondary = false): string {
 function fill({ planName }: DemoStatus, today: string): string {
   return `<li>
     <h3>Fill this plan with sample charges</h3>
-    <p>${escapeHtml(planName)} is empty. Julius adds 3 accounts, any missing categories, and ${sampleCharges(today).length} fictional charges. Everything after that is the same as a real plan.</p>
+    <p>${escapeHtml(planName)} is empty. Julius adds 3 accounts, any missing categories, and ${sampleCharges(today).length} fictional charges, and assigns money to the budget. Everything after that is the same as a real plan.</p>
     <form method="post" action="/demo-data">
       <input type="hidden" name="action" value="restore">
       <label class="check"><input type="checkbox" name="throwaway" value="yes" required> This is a throwaway plan. Nobody budgets with it.</label>
@@ -60,10 +60,10 @@ function latestDate(builtIn: boolean, today: string): string {
   return builtIn ? today : [today, new Date().toISOString().slice(0, 10)].sort()[0]!;
 }
 
-function tools({ categories }: DemoStatus, today: string, latest: string): string {
+function tools({ categories }: DemoStatus, today: string, latest: string, builtIn: boolean): string {
   return `<li>
     <h3>Start over</h3>
-    <p>Puts every sample charge back, removes charges added here, and forgets catch-up answers.</p>
+    <p>Puts every sample charge${builtIn ? "" : " and budget amount"} back, removes charges added here, and forgets catch-up answers.</p>
     ${button("restore", "Start the demo over", true)}
   </li>
   <li>
@@ -89,9 +89,9 @@ function tools({ categories }: DemoStatus, today: string, latest: string): strin
   </li>`;
 }
 
-function body(status: DemoStatus, today: string, latest: string): string {
+function body(status: DemoStatus, today: string, latest: string, builtIn: boolean): string {
   if (status.state === "empty") return fill(status, today);
-  if (status.state === "filled") return tools(status, today, latest);
+  if (status.state === "filled") return tools(status, today, latest, builtIn);
   if (status.state === "read-only") {
     return `<li><h3>Writing is off</h3><p>Julius only reads this plan. To fill an empty throwaway plan, set <code>YNAB_WRITE_PLAN_ID</code> to the same plan and restart.</p></li>`;
   }
@@ -136,7 +136,7 @@ export async function renderDemoData({ demo, catchUp }: Context, done: string | 
   const open = status.url ? ` <a href="${attribute(status.url)}" target="_blank" rel="noreferrer">Open in YNAB</a>` : "";
   return page(`<section>
       <p class="muted section-note"><strong>${escapeHtml(status.planName)}</strong> · ${status.charges === 1 ? "1 transaction" : `${status.charges} transactions`}.${open}</p>
-      <ul>${body(status, catchUp.today(), latestDate(demo.builtIn, catchUp.today()))}</ul>
+      <ul>${body(status, catchUp.today(), latestDate(demo.builtIn, catchUp.today()), demo.builtIn)}</ul>
     </section>${ownPlan}`, notice, options);
 }
 

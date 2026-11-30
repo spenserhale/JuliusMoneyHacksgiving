@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CatchUp, createCatchUpSource } from "../src/catch-up";
 import { readConfig } from "../src/config";
-import { createDemoData, NotADemoPlan, sampleCharges } from "../src/demo-data";
+import { createDemoData, NotADemoPlan, sampleBudget, sampleCharges } from "../src/demo-data";
 import { postDemoData, renderDemoData } from "../src/demo-data-page";
 import { startServer } from "../src/server";
 
@@ -29,6 +29,7 @@ function fakeYnab(seed: { accounts?: Row[]; transactions?: Row[] } = {}) {
     { id: "g2", name: "Needs", internal: true, deleted: false, categories: [category("groc", "🛒 Groceries"), category("trans", "🚘 Transportation")] },
     { id: "g3", name: "Bills", internal: true, deleted: false, categories: [category("rent", "🏠 Rent/Mortgage"), category("util", "⚡️ Utilities")] },
   ];
+  const assigned = new Map<string, number>();
   const calls: string[] = [];
   let next = 0;
   let failPath: string | undefined;
@@ -45,6 +46,8 @@ function fakeYnab(seed: { accounts?: Row[]; transactions?: Row[] } = {}) {
     if (path === "/accounts") {
       const account = { id: `a${next++}`, transfer_payee_id: `tp${next}`, on_budget: body.account.type !== "otherAsset", deleted: false, ...body.account };
       accounts.push(account);
+      transactions.push({ id: `sb${next++}`, account_id: account.id, payee_name: "Starting Balance", import_id: null, date: "2026-11-30",
+        amount: account.balance, category_id: "rta", approved: true, deleted: false });
       return json({ account });
     }
     if (path === "/categories" && method === "GET") return json({ category_groups: groups });
@@ -57,6 +60,14 @@ function fakeYnab(seed: { accounts?: Row[]; transactions?: Row[] } = {}) {
       const made = category(`c${next++}`, body.category.name);
       groups.find(({ id }) => id === body.category.category_group_id)!.categories.push(made);
       return json({ category: made });
+    }
+    const month = path.match(/^\/months\/([\d-]+)(?:\/categories\/(\w+))?$/);
+    if (month && method === "GET") {
+      return json({ month: { categories: groups.flatMap(({ categories }) => categories).map(({ id }) => ({ id, budgeted: assigned.get(`${month[1]} ${id}`) ?? 0 })) } });
+    }
+    if (month) {
+      assigned.set(`${month[1]} ${month[2]}`, body.category.budgeted);
+      return json({});
     }
     if (path === "/transactions" && method === "GET") return json({ transactions });
     if (path === "/transactions" && method === "POST") {
@@ -78,8 +89,9 @@ function fakeYnab(seed: { accounts?: Row[]; transactions?: Row[] } = {}) {
   };
   const writes = () => calls.filter((entry) => !entry.startsWith("GET"));
   const demo = (writePlanId: string | undefined = planId) =>
-    createDemoData({ demo: false, planId, token: "t", writePlanId }, freshPath(), () => today, send);
-  return { accounts, transactions, groups, calls, writes, send, demo, fail: (path?: string) => { failPath = path; } };
+    createDemoData({ demo: false, planId, token: "t", writePlanId }, freshPath(), () => today, send, () => today);
+  const seeded = () => transactions.filter(({ import_id, deleted }) => import_id?.startsWith("JULIUS:") && !deleted);
+  return { accounts, transactions, seeded, assigned, groups, calls, writes, send, demo, fail: (path?: string) => { failPath = path; } };
 }
 
 const live = (rows: Row[]) => rows.filter(({ deleted }) => !deleted);
@@ -119,7 +131,7 @@ test("filling reuses a new plan's categories, makes the rest, and repeats withou
   expect(await demo.status()).toMatchObject({ state: "empty", planName: "Throwaway", charges: 0 });
   expect(await demo.restore()).toBe(0);
   expect(ynab.accounts.map(({ name }) => name)).toEqual(["Fable Checking", "Fable Visa", "Fable Brokerage"]);
-  expect(ynab.transactions).toHaveLength(sampleCharges(today).length);
+  expect(ynab.seeded()).toHaveLength(sampleCharges(today).length);
   const gas = ynab.transactions.find(({ payee_name }) => payee_name === "LANTERN FUEL 0203841")!;
   expect(gas).toMatchObject({ category_id: "trans", approved: false, amount: -41_200 });
   expect(ynab.groups.find(({ name }) => name === "Life")!.categories.map(({ name }: Row) => name)).toEqual(
@@ -141,7 +153,7 @@ test("a fill that stops halfway is finished by the next press", async () => {
   ynab.fail();
   expect(await demo.restore()).toBe(0);
   expect(ynab.accounts).toHaveLength(3);
-  expect(ynab.transactions).toHaveLength(sampleCharges(today).length);
+  expect(ynab.seeded()).toHaveLength(sampleCharges(today).length);
 });
 
 test("starting over puts sample charges back, removes added ones, and leaves your own charge", async () => {
@@ -169,6 +181,59 @@ test("sample dates end today and never reach the future", () => {
   expect(pinned.every(({ date }) => date <= "2026-11-25")).toBe(true);
   expect(later.map(({ date }) => date).sort().at(-1)).toBe("2027-02-02");
   expect(pinned.map(({ importId }) => importId)).toEqual(later.map(({ importId }) => importId));
+});
+
+test("filling assigns money, leaves the opening money ahead of it, and starting over resets only sample amounts", async () => {
+  const ynab = fakeYnab();
+  const demo = ynab.demo();
+  expect(await demo.restore()).toBe(0);
+  const held = (month: string, id: string) => ynab.assigned.get(`${month} ${id}`) ?? 0;
+  expect(held("2026-11-01", "groc")).toBe(450_000);
+  expect(held("2026-11-01", "rent")).toBe(1_450_000);
+  // Gas and Transit both live in Transportation in a new plan.
+  expect(held("2026-11-01", "trans")).toBe(95_000);
+  expect(held("2026-10-01", "groc")).toBe(307_000);
+  expect(held("2026-12-01", "groc")).toBe(0);
+  const opening = ynab.transactions.find(({ payee_name, account_id }) => payee_name === "Starting Balance" && account_id === ynab.accounts[0]!.id)!;
+  expect(opening).toMatchObject({ date: "2026-06-01", amount: 9_000_000, category_id: "rta", approved: true });
+
+  ynab.assigned.set("2026-11-01 groc", 1);
+  ynab.assigned.set("2026-11-01 mine", 77_000);
+  const before = ynab.writes().length;
+  expect(await demo.restore()).toBe(0);
+  expect(held("2026-11-01", "groc")).toBe(450_000);
+  expect(held("2026-11-01", "mine")).toBe(77_000);
+  expect(ynab.writes().slice(before)).toEqual(["PATCH /months/2026-11-01/categories/groc"]);
+
+  ynab.fail("/months/2026-11-01/categories/groc");
+  ynab.assigned.set("2026-11-01 groc", 1);
+  await expect(demo.restore()).rejects.toThrow("YNAB request failed");
+  ynab.fail();
+  expect(await demo.restore()).toBe(0);
+  expect(held("2026-11-01", "groc")).toBe(450_000);
+});
+
+test("the sample budget never assigns more than the opening money, and this month is never all zero", () => {
+  for (const [day, real] of [["2026-11-25", "2026-11-30"], ["2026-11-25", "2026-12-01"], ["2026-12-01", "2026-12-01"], ["2027-02-14", "2027-02-14"]] as const) {
+    const budget = sampleBudget(day, real);
+    let left = 900_000;
+    for (const [, amounts] of [...budget].sort()) {
+      left -= [...amounts.values()].reduce((sum, cents) => sum + cents, 0);
+      expect(left).toBeGreaterThanOrEqual(0);
+    }
+    expect([...budget.get(`${day.slice(0, 7)}-01`)!.values()].every((cents) => cents > 0)).toBe(true);
+  }
+  expect([...sampleBudget("2026-11-25", "2026-12-01").keys()].at(-1)).toBe("2026-12-01");
+  // A demo pinned long ago does not fund months it never reaches.
+  expect([...sampleBudget("2026-11-25", "2027-06-01").keys()].at(-1)).toBe("2026-11-01");
+  // Filing everything leaves groceries and utilities short, which is what budget help is for.
+  const filed = (category: string) => {
+    const assigned = [...sampleBudget("2026-11-25", "2026-11-25").values()].reduce((sum, amounts) => sum + amounts.get(category)!, 0);
+    const spent = { "c-groc": 89_584, "c-util": 27_409 }[category]!;
+    return assigned - spent;
+  };
+  expect(filed("c-groc")).toBe(-2_284);
+  expect(filed("c-util")).toBe(-509);
 });
 
 test("the page needs the throwaway box, and two presses at once make one set of accounts", async () => {
