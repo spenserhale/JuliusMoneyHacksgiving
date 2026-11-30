@@ -5,6 +5,7 @@ import accounts from "../../fixtures/accounts.json";
 import { parseRegister } from "../register";
 import { renewalPromptText, renewalWindowDays } from "../renewal-copy";
 import { formType, judgeOrigin, maxFormBytes, proxyAddressHeader, proxySecretHeader, validProxySecret, visitorAddress } from "./proxy";
+import { pagePolicy } from "./policy";
 import { storyAssetPath } from "./story-routes";
 import { renderWebDemo, renderWebGate } from "./web-page";
 
@@ -18,7 +19,7 @@ interface Env {
 const assetPaths = new Set(["/", "/demo.css", "/clips.css", "/face.css", "/demo.js", "/landing.js", "/julius.png", "/julius-pleased.svg", "/favicon.png"]);
 const proxyMethods = new Map([["/web", "GET"], ["/web/", "GET"], ["/web/login", "POST"], ["/web/chat", "POST"]]);
 const securityHeaders = {
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "Content-Security-Policy": `${pagePolicy("'self'")}; frame-ancestors 'none'`,
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
 };

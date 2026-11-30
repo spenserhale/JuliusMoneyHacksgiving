@@ -4,6 +4,7 @@ import { escapeHtml } from "../page";
 import { nudge } from "../reachout";
 import { renewalPromptText, renewalWindowDays } from "../renewal-copy";
 import { judgeOrigin } from "./proxy";
+import { pagePolicy } from "./policy";
 import { createSavingsDemo, sampleFacts } from "./scenarios";
 import { storyRoutes, type StoryId } from "./story-routes";
 
@@ -339,7 +340,7 @@ function renderStoryPage(story: StoryPage, siblings: readonly StoryPage[], sampl
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="${pagePolicy("'none'")}">
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="${escapeHtml(description)}">
   <title>${escapeHtml(story.label)} · Julius Money</title>

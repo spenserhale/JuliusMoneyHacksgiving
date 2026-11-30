@@ -50,6 +50,12 @@ test("the Worker serves the built walkthrough and browser assets", async () => {
   expect((await worker.fetch(request("/stories/nope"), env)).status).toBe(404);
   expect(await (await worker.fetch(request("/demo.js"), env)).text()).toBe("/demo.js");
   expect((await worker.fetch(request("/demo.css", { method: "HEAD" }), env)).status).toBe(200);
+  // Cloudflare's analytics script is the only outside source, and the header matches the pages' meta tags.
+  for (const path of ["/", "/web"]) {
+    expect((await worker.fetch(request(path), env)).headers.get("content-security-policy")).toBe(
+      "default-src 'none'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    );
+  }
   expect((await worker.fetch(request("/", { method: "POST" }), env)).status).toBe(405);
 });
 

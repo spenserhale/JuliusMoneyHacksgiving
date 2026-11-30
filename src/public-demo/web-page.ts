@@ -1,6 +1,7 @@
 import type { budgetCheckIns, BudgetSnapshot } from "@julius-money/core";
 import { demoName } from "../demo-person";
 import { budgetLabels, docsUrl, escapeHtml } from "../page";
+import { pagePolicy } from "./policy";
 
 const footer = `<footer class="landing-footer wrap"><a class="brand" href="https://julius.money/">Julius Money</a><a href="${docsUrl}">Documentation <span aria-hidden="true">↗</span></a></footer>`;
 
@@ -36,7 +37,7 @@ export function renderWebGate(error?: string, chatAvailable = true): string {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'self'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="${pagePolicy("'self'")}">
   <meta name="referrer" content="same-origin">
   <meta name="robots" content="noindex">
   <title>Open the demo · Julius Money</title>
@@ -103,7 +104,7 @@ export function renderWebDemo(
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'self'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="${pagePolicy("'self'")}">
   <meta name="referrer" content="same-origin">
   <meta name="description" content="${description}">
   <meta property="og:title" content="Julius Money · Hacksgiving demo">

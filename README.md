@@ -35,6 +35,8 @@ From a Cloudflare account with access to the `julius.money` zone, publish the sa
 bun run build:public-demo && wrangler deploy --config wrangler.toml --env=""
 ```
 
+Cloudflare adds its Web Analytics script to each page. [policy.ts](src/public-demo/policy.ts) allows that one outside script and its report to `/cdn-cgi/rum`.
+
 `wrangler.toml` attaches `hacksgiving.julius.money` as the custom domain for `julius-money-hacksgiving`.
 
 ### Dedicated judge Sprite with live replies

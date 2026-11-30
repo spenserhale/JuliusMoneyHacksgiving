@@ -1,6 +1,7 @@
 import { demoName } from "../demo-person";
 import { createClips, cueList, renderClip, type Clip, type Cue } from "./clips";
 import { judgeOrigin } from "./proxy";
+import { pagePolicy } from "./policy";
 import type { createSavingsDemo } from "./scenarios";
 import { storyRoutes, type StoryId } from "./story-routes";
 
@@ -113,7 +114,7 @@ export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): st
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+  <meta http-equiv="Content-Security-Policy" content="${pagePolicy("'none'")}">
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="${description}">
   <meta property="og:title" content="Julius Money · Keep your money">

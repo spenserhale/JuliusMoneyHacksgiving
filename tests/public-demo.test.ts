@@ -107,7 +107,7 @@ test("public build emits only static sample assets even with live settings", asy
     expect(html).toContain('<julius-face expression="skeptical" idle stylesheet="/face.css"');
     expect(html).toContain('href="https://github.com/spenserhale/JuliusMoneyHacksgiving"');
     expect(html).toContain("bun run demo:setup local");
-    expect(html).toContain("connect-src 'none'");
+    expect(html).toContain("script-src 'self' https://static.cloudflareinsights.com; style-src 'self'; img-src 'self'; connect-src 'self'");
     expect(html).toContain("form-action 'none'");
     const delivery = await readFile(join(output, "story-delivery.html"), "utf8");
     const reallocation = await readFile(join(output, "story-reallocation.html"), "utf8");
