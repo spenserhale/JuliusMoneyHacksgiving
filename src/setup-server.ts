@@ -52,7 +52,7 @@ async function wizardContext(options: WizardOptions) {
     decisionModels: status.localOllama.decisionModels,
     spriteSignedIn: status.sprite.signedIn,
     saved: {
-      telegramToken: set(status.local.required.TELEGRAM_BOT_TOKEN),
+      telegramToken: set(status.local.telegram.TELEGRAM_BOT_TOKEN),
       typesafeKey: set(status.local.requiredForTypeSafe.TYPESAFE_API_KEY),
       ollamaKey: set(status.local.requiredForOllamaCloud.OLLAMA_API_KEY),
       boxFileId: set(status.sprite.required.BOX_FILE_ID),

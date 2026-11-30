@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readConfig } from "../src/config";
 import { parseEnv, setupLocal, setupSprite, setupStatus, writeEnv, type SetupOptions } from "../src/setup";
 
 const token = "123456:fake-bot-token";
@@ -19,7 +20,7 @@ async function withDirectory(run: (directory: string) => Promise<void>) {
 const quiet = { interactive: false, say() {}, ask: async () => "", secret: async () => "" };
 
 /** Telegram that pairs the moment the setup link is printed. */
-function fakeWorld({ webhook = false, publicStatus = 404, models }: { webhook?: boolean; publicStatus?: number; models?: object[] } = {}) {
+function fakeWorld({ webhook = false, publicStatus = 303, models }: { webhook?: boolean; publicStatus?: number; models?: object[] } = {}) {
   const commands: string[][] = [];
   const posted: any[] = [];
   const decided: { url: string; model: string }[] = [];
@@ -39,7 +40,7 @@ function fakeWorld({ webhook = false, publicStatus = 404, models }: { webhook?: 
       if (!models) throw new Error("not running");
       return Response.json({ models });
     }
-    if (url === origin) return new Response("", { status: publicStatus });
+    if (url === origin) return new Response("", { status: publicStatus, headers: { Location: "/login?next=%2F" } });
     if (url === `${origin}/wake`) return Response.json({ created: 5, reachout: "sent" });
     const method = url.split("/").at(-1);
     if (method === "getMe") return Response.json({ ok: true, result: { username: "julius_test_bot" } });
@@ -110,12 +111,25 @@ test("local setup pairs the owner who pressed the private link", () => withDirec
   expect(saved.get("TELEGRAM_BOT_TOKEN")).toBe(token);
 }));
 
-test("setup reports a missing secret or an active webhook as a person's step", () => withDirectory(async (directory) => {
-  await expect(setupLocal(options(directory, fakeWorld(), { env: {} }))).rejects.toMatchObject({
-    needs: [{ id: "TELEGRAM_BOT_TOKEN", url: "https://t.me/BotFather" }],
+test("local setup never asks for Telegram without a saved bot token", () => withDirectory(async (directory) => {
+  const said: string[] = [];
+  const secrets: string[] = [];
+  const terminal = {
+    interactive: true, say(line: string) { said.push(line); }, ask: async () => "off",
+    secret: async (question: string) => { secrets.push(question); return ""; },
+  };
+  const { checks } = await setupLocal(options(directory, fakeWorld(), { env: {}, terminal }));
+  expect(Object.fromEntries(checks.map(({ name, status }) => [name, status]))).toEqual({
+    register: "ok", telegram: "off", decision: "off", ollama: "off",
   });
+  expect(secrets).toEqual([]);
+  expect(said.join("\n")).not.toMatch(/telegram|botfather/i);
+  expect(await readFile(join(directory, ".env"), "utf8")).not.toContain("TELEGRAM");
+}));
+
+test("setup reports a missing secret or an active webhook as a person's step", () => withDirectory(async (directory) => {
   await expect(setupLocal(options(directory, fakeWorld(), { env: {}, flags: { ollama: "cloud" } }))).rejects.toMatchObject({
-    needs: [{ id: "TELEGRAM_BOT_TOKEN" }, { id: "OLLAMA_API_KEY" }],
+    needs: [{ id: "OLLAMA_API_KEY" }],
   });
   const world = fakeWorld({ webhook: true });
   await expect(setupLocal(options(directory, world, { flags: { yes: true } }))).rejects.toMatchObject({ needs: [{ id: "telegram-webhook" }] });
@@ -196,7 +210,7 @@ test("a person is asked who decides, with the saved choice as the default", () =
 test("a Sprite can decide with Ollama Cloud alone", () => withDirectory(async (directory) => {
   const world = fakeWorld();
   world.addPartners();
-  const env = { TELEGRAM_BOT_TOKEN: token, BOX_FILE_ID: "123456" };
+  const env = { BOX_FILE_ID: "123456" };
   const setup = (flags: SetupOptions["flags"]) =>
     setupSprite(options(directory, world, { env, flags: { yes: true, "allow-public-url": true, ...flags } }));
   await setup({ decision: "ollama-cloud" });
@@ -224,7 +238,7 @@ test("a custom TypeSafe connector is the recommended Sprite decision provider", 
     { id: "conn_ol", provider: "ollama", access_policy: {} },
   ]);
   await setupSprite(options(directory, world, {
-    env: { TELEGRAM_BOT_TOKEN: token, BOX_FILE_ID: "123456" },
+    env: { BOX_FILE_ID: "123456" },
     flags: { yes: true, "allow-public-url": true },
   }));
   const saved = parseEnv(await readFile(join(directory, ".env.sprite"), "utf8"));
@@ -235,26 +249,30 @@ test("a custom TypeSafe connector is the recommended Sprite decision provider", 
 
 test("a chosen Sprite decision provider needs its connector even with --yes", () => withDirectory(async (directory) => {
   await expect(setupSprite(options(directory, fakeWorld(), {
-    env: { TELEGRAM_BOT_TOKEN: token, BOX_FILE_ID: "123456" }, flags: { yes: true, decision: "ollama-cloud" },
+    env: { BOX_FILE_ID: "123456" }, flags: { yes: true, decision: "ollama-cloud" },
   }))).rejects.toMatchObject({ needs: [{ id: "connector-box" }, { id: "connector-ollama-cloud" }] });
 }));
 
 test("Sprite setup stops for each approval and then finishes from saved progress", () => withDirectory(async (directory) => {
   const world = fakeWorld();
-  const env = { TELEGRAM_BOT_TOKEN: token, BOX_FILE_ID: "123456" };
+  const env = { BOX_FILE_ID: "123456" };
+  await writeEnv(join(directory, ".env.sprite"), {
+    TELEGRAM_GATEWAY_URL: "https://api.sprites.dev/v1/gateway/custom_api/conn_old", TELEGRAM_CHAT_ID: "4242",
+    TELEGRAM_WEBHOOK_SECRET: "x".repeat(40),
+  });
   await expect(setupSprite(options(directory, world, { env }))).rejects.toMatchObject({ needs: [{ id: "create-sprite" }] });
   expect(world.commands.some((command) => command.includes("create"))).toBeFalse();
 
   await expect(setupSprite(options(directory, world, { env, flags: { yes: true } }))).rejects.toMatchObject({ needs: [{ id: "connector-box" }] });
   const first = parseEnv(await readFile(join(directory, ".env.sprite"), "utf8"));
-  expect(first.get("TELEGRAM_GATEWAY_URL")).toBe("https://api.sprites.dev/v1/gateway/custom_api/conn_tg");
-  expect(world.posted[0]).toMatchObject({
-    access_token: token, auth_method: "url_path", auth_url_path_template: "/bot{token}", access_policy: { name_prefix: "julius-demo" },
-  });
+  expect(first.get("APP_PASSWORD")!.length).toBeGreaterThanOrEqual(12);
+  expect(first.get("WEB_PUSH_ENABLED")).toBe("true");
+  // An earlier Telegram pairing would replace Web Push.
+  for (const key of ["TELEGRAM_GATEWAY_URL", "TELEGRAM_CHAT_ID", "TELEGRAM_WEBHOOK_SECRET"]) expect(first.get(key)).toBe("");
+  expect(world.posted).toEqual([]);
 
   world.addPartners();
-  // Pairing and the connector are saved, so the bot token is no longer needed.
-  const rest = { env: { BOX_FILE_ID: "123456" }, flags: { yes: true } };
+  const rest = { env, flags: { yes: true } };
   await expect(setupSprite(options(directory, world, rest))).rejects.toMatchObject({ needs: [{ id: "public-url" }] });
   expect(world.commands.some((command) => command.includes("--url-auth"))).toBeFalse();
   const result = await setupSprite(options(directory, world, { ...rest, flags: { yes: true, "allow-public-url": true } }));
@@ -262,7 +280,9 @@ test("Sprite setup stops for each approval and then finishes from saved progress
 
   const saved = parseEnv(await readFile(join(directory, ".env.sprite"), "utf8"));
   expect(saved.get("WAKE_TOKEN")).toBe(first.get("WAKE_TOKEN"));
-  expect(saved.get("TELEGRAM_WEBHOOK_SECRET")).toBe(first.get("TELEGRAM_WEBHOOK_SECRET"));
+  expect(saved.get("APP_PASSWORD")).toBe(first.get("APP_PASSWORD"));
+  const config = readConfig(Object.fromEntries(saved));
+  expect([config.appPassword, Boolean(config.webPush), config.telegram]).toEqual([first.get("APP_PASSWORD"), true, undefined]);
   expect(saved.get("OLLAMA_GATEWAY_URL")).toBe("https://api.sprites.dev/v1/gateway/ollama/conn_ol");
   expect(saved.get("DECISION_PROVIDER")).toBe("typesafe");
   expect(saved.has("TELEGRAM_BOT_TOKEN")).toBeFalse();
@@ -271,27 +291,38 @@ test("Sprite setup stops for each approval and then finishes from saved progress
 
   const lines = world.commands.map((command) => command.join(" "));
   expect(lines.map((line) => line.includes("sprite-env services")).lastIndexOf(true)).toBeLessThan(lines.findIndex((line) => line.includes("--url-auth public")));
-  expect(lines.findIndex((line) => line.includes("--url-auth public"))).toBeLessThan(lines.findIndex((line) => line.includes("telegram-webhook")));
-  for (const hidden of [token, saved.get("WAKE_TOKEN")!, saved.get("TELEGRAM_WEBHOOK_SECRET")!]) {
+  expect(lines.some((line) => line.includes("telegram"))).toBeFalse();
+  for (const hidden of [saved.get("WAKE_TOKEN")!, saved.get("APP_PASSWORD")!]) {
     expect(lines.some((line) => line.includes(hidden))).toBeFalse();
   }
+}));
+
+test("Sprite setup takes a chosen app password and rejects a short one", () => withDirectory(async (directory) => {
+  const world = fakeWorld();
+  world.addPartners();
+  const flags = { yes: true, "allow-public-url": true };
+  await expect(setupSprite(options(directory, world, { env: { BOX_FILE_ID: "123456", APP_PASSWORD: "short" }, flags })))
+    .rejects.toThrow("at least 12 letters");
+  await expect(setupSprite(options(directory, world, { env: { BOX_FILE_ID: "123456", APP_PASSWORD: "has some spaces" }, flags })))
+    .rejects.toThrow("no spaces");
+  await setupSprite(options(directory, world, { env: { BOX_FILE_ID: "123456", APP_PASSWORD: "a-long-enough-password" }, flags }));
+  expect(parseEnv(await readFile(join(directory, ".env.sprite"), "utf8")).get("APP_PASSWORD")).toBe("a-long-enough-password");
 }));
 
 test("Sprite setup makes the URL private again if the inbox is reachable", () => withDirectory(async (directory) => {
   const world = fakeWorld({ publicStatus: 200 });
   world.addPartners();
   await expect(setupSprite(options(directory, world, {
-    env: { TELEGRAM_BOT_TOKEN: token, BOX_FILE_ID: "123456" }, flags: { yes: true, "allow-public-url": true },
+    env: { BOX_FILE_ID: "123456" }, flags: { yes: true, "allow-public-url": true },
   }))).rejects.toThrow("Made the URL private again");
   const changes = world.commands.filter((command) => command.includes("--url-auth")).map((command) => command.at(-1));
   expect(changes).toEqual(["public", "sprite"]);
-  expect(world.commands.some((command) => command.join(" ").includes("telegram-webhook"))).toBeFalse();
 }));
 
 test("status shows what is set without printing a secret", () => withDirectory(async (directory) => {
   await writeEnv(join(directory, ".env.sprite"), { SPRITE_ORIGIN: origin, WAKE_TOKEN: "private-wake-secret" });
   const status = await setupStatus(options(directory, fakeWorld()));
-  expect(status.local.required).toEqual({ TELEGRAM_BOT_TOKEN: "set" });
+  expect(status.local.required).toEqual({});
   expect(status.sprite).toMatchObject({ signedIn: true, required: { BOX_FILE_ID: "missing" } });
   expect(JSON.stringify(status)).not.toContain(token);
   expect(JSON.stringify(status)).not.toContain("private-wake-secret");

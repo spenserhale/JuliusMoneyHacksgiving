@@ -4,7 +4,7 @@ import { resolveLocalOllamaEnv, startOnOpenPort, startServer } from "./server";
 type Env = Record<string, string | undefined>;
 
 function startDemoServer(env: Env) {
-  // The demo never reads Box or contacts Slack. It uses Telegram, the decision model, and Ollama when .env sets them.
+  // The demo never reads Box or contacts Slack. It uses Web Push, Telegram, the decision model, and Ollama when .env sets them.
   return startOnOpenPort(env, (next) => {
     const config = readConfig({ ...next, APP_MODE: "local" });
     return { app: startServer(config), wakeToken: config.wakeToken };
@@ -43,8 +43,8 @@ if (import.meta.main) {
     console.log(created
       ? `Scheduled check-in created ${created} new ${created === 1 ? "card" : "cards"}.`
       : "Scheduled check-in found nothing new. Saved answers are unchanged.");
-    if (reachout === "sent") console.log("Julius sent the cards on Telegram. Answer there or in the inbox.");
-    if (reachout === "failed") console.log("Telegram delivery failed. The cards are in the inbox. Run bun run doctor.");
+    if (reachout === "sent") console.log("Julius sent a notification. Answer in the inbox.");
+    if (reachout === "failed") console.log("The notification failed. The cards are in the inbox. Run bun run doctor.");
     console.log(`Julius inbox ready at ${origin}\nPress Ctrl-C to stop.`);
   } catch (error) {
     // Configuration messages name fields only. Avoid printing stack traces.

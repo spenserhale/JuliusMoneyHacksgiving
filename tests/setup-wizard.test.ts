@@ -190,7 +190,7 @@ function fakeWorld() {
     }
     if (url.endsWith("/api/chat")) return Response.json({ message: { content: "That charge will not sort itself." } });
     if (url.includes("127.0.0.1:11434")) throw new Error("not running");
-    if (url === origin) return new Response("", { status: 404 });
+    if (url === origin) return new Response("", { status: 303, headers: { Location: "/login?next=%2F" } });
     if (url === `${origin}/wake`) return Response.json({ created: 5, reachout: "sent" });
     const method = url.split("/").at(-1);
     if (method === "getMe") return Response.json({ ok: true, result: { username: "julius_test_bot" } });
@@ -244,7 +244,7 @@ test("a sprite handoff stores gateway urls and not the cloud key", () => withDir
   const text = JSON.stringify({ v: 1, target: "sprite", decision: "typesafe", ollama: "off", telegramToken: token, typesafeKey: "ts-secret", ollamaKey: "ol-secret", sprite: "julius-demo", boxFileId: "99", publicUrl: true });
   await applyHandoff(text, options(directory, world, { env: {}, flags: {} }));
   const saved = await readFile(join(directory, ".env.sprite"), "utf8");
-  expect(saved).toContain("https://api.sprites.dev/v1/gateway/custom_api/");
+  expect(saved).toContain("https://api.sprites.dev/v1/gateway/typesafe/conn_ts");
   expect(saved).not.toContain("ol-secret");
   expect(saved).not.toContain("ts-secret");
   expect(world.posted.some((body) => body.access_token === "ol-secret")).toBe(false);

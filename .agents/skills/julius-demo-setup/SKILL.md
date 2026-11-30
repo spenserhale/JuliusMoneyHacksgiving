@@ -8,7 +8,9 @@ compatibility: "Bun 1.4.4. Sprite setup also needs the Sprites CLI, signed in to
 
 For the public judge site at `hacksgiving.julius.money/web`, follow the [dedicated judge Sprite runbook](../../../README.md#dedicated-judge-sprite-with-live-replies). Its deployment target is `julius-hacksgiving`.
 
-The steps below configure an owner's Telegram and Box workflow. For hosted setup, pass the owner's separate Sprite name explicitly on every run. Omitting it can recreate the retired `julius-demo`. Keep `julius-hacksgiving` for judge chat and `julius-personal` for the private Personal edition.
+Telegram is off for the hackathon. Do not ask the person for a bot. Local setup skips Telegram unless `.env` already has a token. Sprite setup always uses App Login and Web Push. The Telegram notes below apply only when someone asks for the adapter.
+
+The steps below configure an owner's workflow. For hosted setup, pass the owner's separate Sprite name explicitly on every run. Omitting it can recreate the retired `julius-demo`. Keep `julius-hacksgiving` for judge chat and `julius-personal` for the private Personal edition.
 
 ## Secrets stay with the person
 
@@ -55,14 +57,14 @@ Ask before adding each flag. Each answers one question for the person, so approv
 | Flag | What the person is approving |
 | --- | --- |
 | `--yes` | Create the Sprite in their Fly.io account, let that Sprite use their connectors, and go without optional ones. |
-| `--allow-public-url` | Make the Sprite URL public, because Telegram cannot sign in to Fly.io. The web inbox closes. Only `/telegram` and `/wake` answer, each with its own secret. |
+| `--allow-public-url` | Make the Sprite URL public, so a phone can open Julius without a Fly.io sign-in. App Login asks for the password before the inbox or chat. `/wake` needs its own secret. |
 | `--replace-webhook` | Disconnect whatever app uses this bot now. A separate bot is safer. |
 
 ## What each provider needs
 
 | Provider | Person's step | Local | Sprite |
 | --- | --- | --- | --- |
-| Telegram | `/newbot` with BotFather | `TELEGRAM_BOT_TOKEN` in `.env` | Same. Setup moves it into a connector, so the Sprite never holds it. |
+| Telegram | `/newbot` with BotFather | `TELEGRAM_BOT_TOKEN` in `.env` | Not used. |
 | TypeSafe AI decisions | Key from console.typesafe.ai/keys | `--decision typesafe` with `TYPESAFE_API_KEY` in `.env` | TypeSafeAI connector |
 | Ollama Cloud decisions | Key from ollama.com/settings/keys, with a paid plan or credits for Clef | `--decision ollama-cloud` with `OLLAMA_API_KEY` in `.env` | Ollama Cloud connector, the same one the voice uses |
 | Local decisions | `ollama pull nimble` (9 GB) or another model from ollama.com/search?c=decision | `--decision ollama-local` | Not available. A Sprite cannot reach a laptop's Ollama. |
@@ -73,9 +75,9 @@ Connectors are added in the Fly.io dashboard under Sprites > Connectors. Setup f
 
 ## Verify
 
-- Local: `bun run doctor --json`, then have the person start `STATE_DB=state/telegram-demo.sqlite bun run demo`. A fresh `STATE_DB` matters because cards already in the default database are not sent again.
-- Sprite: exit 0 already means the providers answered, the webhook is registered, and the first check-in ran.
-- Either way, ask the person to confirm a card arrived and that pressing a button changes it. Only they can see Telegram.
+- Local: `bun run doctor --json`, then have the person start `bun run demo` and open the inbox and `/chat` at the address it prints.
+- Sprite: exit 0 already means the providers answered, the public URL asks for the app password, and the first check-in ran. Tell the person the password is `APP_PASSWORD` in `.env.sprite`. Do not read it yourself. They sign in and choose **Enable push alerts**.
+- Either way, ask the person to confirm a card arrived and that pressing a button changes it.
 
 ## Known traps
 

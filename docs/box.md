@@ -59,7 +59,7 @@ The file is a `BudgetSource` document. `kind` is `standard` or `custom`.
 
 A standard file is one month, with the same `currency`, `month`, `transactions`, and `categories` fields as the register budget above, plus `"kind": "standard"`. Julius reads it only for that month. [fixtures/budget-standard.json](../fixtures/budget-standard.json)
 
-A custom file is the household's category list when no budget vendor holds it. Each category has `id`, `name`, and `monthlyMinor`. Julius applies the list to the requested month and records no transactions. [fixtures/budget-custom.json](../fixtures/budget-custom.json)
+A custom file is the household's category list when no budget vendor holds it. Each category has `id`, `name`, and `monthlyMinor`. Julius applies the list to the requested month and records no transactions. [fixtures/budget-custom.json](../fixtures/budget-custom.json) is the small sample. [fixtures/budget-custom-los-angeles.json](../fixtures/budget-custom-los-angeles.json) is a 2026 single-adult Los Angeles list. The figures and the sources are in [docs/budgets/2026-los-angeles.md](budgets/2026-los-angeles.md).
 
 ```json
 {

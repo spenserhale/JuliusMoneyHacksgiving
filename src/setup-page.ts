@@ -133,6 +133,7 @@ function page(): string {
         <p class="brand">Julius Money</p>
         <h1>Set up Julius</h1>
         <p>Answer here. The last step copies one command for a second terminal. Leave this page and the answers are gone.</p>
+        <p><a href="https://docs.julius.money/operate/hacksgiving-local/" target="_blank" rel="noopener noreferrer">Read the docs</a></p>
         <p id="progress" aria-live="polite">Step 1 of 5</p>
       </div>
       <julius-face id="julius" expression="skeptical" idle decorative></julius-face>
@@ -221,7 +222,7 @@ function page(): string {
       <label>Box file id
         <input id="boxFileId" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
       </label>
-      <p class="warning">Telegram cannot sign in to Fly.io, so the Sprite address has to be public. The web inbox turns off. Only Telegram and the scheduler can reach Julius, and each has its own secret.</p>
+      <p class="warning">Your phone opens Julius without a Fly.io sign-in, so the Sprite address has to be public. Julius asks for an app password before the inbox or chat. Setup makes one and saves it in .env.sprite as APP_PASSWORD.</p>
       <p>Next stays off until this is checked.</p>
       <label class="choice">
         <input id="publicUrl" type="checkbox">
@@ -370,7 +371,7 @@ function plainSummary() {
     if (boxFileId) lines.push("A Box file id was entered.");
     else if (context.saved.boxFileId) lines.push("A saved Box file id will be kept.");
     else lines.push("A Box file id is still needed.");
-    lines.push(publicUrl ? "The Sprite address will be public. The web inbox turns off." : "The public Sprite address is not approved yet.");
+    lines.push(publicUrl ? "The Sprite address will be public. Julius asks for the app password saved in .env.sprite." : "The public Sprite address is not approved yet.");
   }
   if (replaceWebhook) lines.push("This bot's current webhook will be disconnected.");
   return lines.join(String.fromCharCode(10));
