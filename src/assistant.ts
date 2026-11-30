@@ -1,5 +1,6 @@
 import type { BudgetSnapshot } from "@julius-money/core";
 import type { Register } from "./box";
+import type { ChatLog } from "./chat";
 import type { Config } from "./config";
 import type { Card, CardNote, Inbox } from "./inbox";
 import { createVoice, speak, type Voice } from "./ollama";
@@ -16,6 +17,8 @@ interface AssistantOptions {
   readRegister(): Promise<Register>;
   /** Runs the same check a scheduler would. Undefined when the register is unavailable. */
   wake(): Promise<{ created: number } | undefined>;
+  /** Same SQLite transcript the web chat reads. Absent in tests that only exercise Telegram. */
+  transcript?: ChatLog;
 }
 
 export function assistantProviders(config: Config) {
@@ -75,7 +78,7 @@ export function chatFacts({ currency, month, categories, transactions }: BudgetS
 
 /** Julius on Telegram: sends check-ins, records answers, and talks about the budget. */
 export function createAssistant({
-  inbox, personId, telegram: { baseURL, chatId }, judge, voice, readRegister, wake,
+  inbox, personId, telegram: { baseURL, chatId }, judge, voice, readRegister, wake, transcript,
 }: AssistantOptions, today: () => string, telegram = createTelegram(baseURL)) {
   /** Ollama writes the spoken sentence and Jev, when configured, rejects one that invents a fact. */
   async function phrase({ kind, text }: Card): Promise<string | null> {
@@ -111,8 +114,14 @@ export function createAssistant({
     return note;
   }
 
+  async function send(text: string, buttons: Button[][] = [], threadId?: string): Promise<number> {
+    const messageId = await telegram.send(chatId, text, buttons);
+    transcript?.rememberTelegram(text, messageId, threadId);
+    return messageId;
+  }
+
   async function sendCard(card: Card, note: CardNote) {
-    const messageId = await telegram.send(chatId, note.spoken ?? card.text, cardButtons(card, note));
+    const messageId = await send(note.spoken ?? card.text, cardButtons(card, note));
     inbox.recordMessage(chatId, messageId, card.id, note.categories);
   }
 
@@ -163,6 +172,7 @@ export function createAssistant({
         if (decision) inbox.keep(decision);
       }
     }
+    if (status && message) transcript?.rememberOwner(status, `cb:${id}`, message.message_id);
     // The answer is saved. A late acknowledgement or edit must not make Telegram resend it.
     await telegram.acknowledge(id, status ? savedLabel : closedLabel).catch(() => {});
     if (message && card) {
@@ -226,11 +236,16 @@ export function createAssistant({
 
     const text = message?.text?.trim();
     if (!message || !text) return;
-    const sent = message.reply_to_message && inbox.message(chatId, message.reply_to_message.message_id);
+    const replyTo = message.reply_to_message?.message_id;
+    const sent = replyTo !== undefined && inbox.message(chatId, replyTo);
     const card = sent && inbox.card(personId, sent.cardId);
     const reply = text.startsWith("/") ? await command(text.split(/[\s@]/)[0]!)
       : sent && card ? await replyToCard(card, sent.categories, text) : await converse(text);
-    if (reply) await telegram.send(chatId, reply);
+    // A command that only delivers cards is already one thread per card. A text reply joins its exchange.
+    if (reply) {
+      const threadId = transcript?.rememberOwner(text, `tg:${message.message_id}`, replyTo);
+      await send(reply, [], threadId);
+    }
   }
 
   const active = new Map<number, Promise<void>>();
@@ -251,7 +266,7 @@ export function createAssistant({
     async deliver(count: number, _origin: string, cardIds: readonly string[]): Promise<"sent"> {
       const fresh = cardIds.filter((id) => !inbox.wasMessaged(chatId, id));
       // A retry resumes after the last card that reached the owner.
-      if (fresh.length === cardIds.length) await telegram.send(chatId, `${nudge(count)}.`);
+      if (fresh.length === cardIds.length) await send(`${nudge(count)}.`);
       await sendCards(fresh.map((id) => inbox.card(personId, id)).filter((card) => card !== undefined));
       return "sent";
     },

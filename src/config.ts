@@ -8,6 +8,8 @@ interface CommonConfig {
   statePath: string;
   wakeToken: string;
   today: () => string;
+  appPassword?: string;
+  webPush?: WebPushConfig;
   telegram?: TelegramConfig;
   typesafe?: TypeSafeConfig;
   ollama?: OllamaConfig;
@@ -18,6 +20,12 @@ type Env = Record<string, string | undefined>;
 export interface SlackConfig {
   gatewayURL: string;
   dmId: string;
+}
+
+export interface WebPushConfig {
+  subject: string;
+  publicKey?: string;
+  privateKey?: string;
 }
 
 export type Config = CommonConfig & (
@@ -60,10 +68,12 @@ export function readConfig(env: Env): Config {
   } catch {
     throw new Error("TIME_ZONE must be an IANA time zone.");
   }
+  const appPassword = readAppPassword(env);
   const common = {
     port,
     statePath: resolve(env.STATE_DB ?? "state/inbox.sqlite"),
     today: () => asOf ?? calendar.format(new Date()),
+    appPassword,
     telegram: readTelegramConfig(env, mode),
     typesafe: readTypeSafeConfig(env, mode),
     ollama: readOllamaConfig(env, mode),
@@ -72,6 +82,7 @@ export function readConfig(env: Env): Config {
   if (mode === "local") {
     return {
       ...common, mode,
+      webPush: readWebPushConfig(env, "mailto:owner@julius.local"),
       registerPath: env.REGISTER_PATH?.trim() || undefined,
       wakeToken: env.WAKE_TOKEN?.trim() || "hacksgiving-local-demo",
     };
@@ -93,8 +104,47 @@ export function readConfig(env: Env): Config {
     origin,
     wakeToken,
     slack,
+    webPush: readWebPushConfig(env, origin),
     box: { connectionId: required(env, "BOX_CONNECTION_ID"), fileId: required(env, "BOX_FILE_ID") },
   };
+}
+
+function readAppPassword(env: Env): string | undefined {
+  const value = env.APP_PASSWORD?.trim();
+  if (!value) return;
+  if (value.length < 12) throw new Error("APP_PASSWORD must be at least 12 characters.");
+  return value;
+}
+
+function isBase64Url(value: string): boolean {
+  return /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+function readWebPushConfig(env: Env, defaultSubject: string): WebPushConfig | undefined {
+  const enabledFlag = env.WEB_PUSH_ENABLED?.trim().toLowerCase();
+  const publicKey = env.WEB_PUSH_PUBLIC_KEY?.trim();
+  const privateKey = env.WEB_PUSH_PRIVATE_KEY?.trim();
+  const subjectInput = env.WEB_PUSH_SUBJECT?.trim();
+  const hasExplicitKeys = Boolean(publicKey || privateKey);
+  const enabled = enabledFlag === "1" || enabledFlag === "true" || enabledFlag === "yes";
+  if (!enabled && !hasExplicitKeys) return;
+
+  const subject = subjectInput || defaultSubject;
+  if (!/^(?:mailto:[^\s@]+@[^\s@]+|https:\/\/[^\s]+)$/.test(subject)) {
+    throw new Error("WEB_PUSH_SUBJECT must be a mailto: address or https:// URL.");
+  }
+
+  if (!hasExplicitKeys) return { subject };
+  if (!publicKey || !privateKey) {
+    throw new Error("Set both WEB_PUSH_PUBLIC_KEY and WEB_PUSH_PRIVATE_KEY, or leave both unset with WEB_PUSH_ENABLED=true.");
+  }
+  if (!isBase64Url(publicKey) || Buffer.from(publicKey, "base64url").length !== 65 || Buffer.from(publicKey, "base64url")[0] !== 0x04) {
+    throw new Error("WEB_PUSH_PUBLIC_KEY must be a base64url-encoded 65-byte uncompressed P-256 public key.");
+  }
+  if (!isBase64Url(privateKey) || Buffer.from(privateKey, "base64url").length !== 32) {
+    throw new Error("WEB_PUSH_PRIVATE_KEY must be a base64url-encoded 32-byte P-256 private key.");
+  }
+  return { subject, publicKey, privateKey };
 }
 
 function readSlackConfig(env: Env): SlackConfig | undefined {
@@ -137,12 +187,30 @@ export function telegramBaseURL(token: string): string {
 }
 
 function readTypeSafeConfig(env: Env, mode: Config["mode"]): TypeSafeConfig | undefined {
-  const source = mode === "sprite" ? "TYPESAFE_GATEWAY_URL" : "TYPESAFE_API_KEY";
-  if (!env[source]?.trim()) return;
-  const model = env.TYPESAFE_MODEL?.trim() || "jev-latest";
-  return mode === "sprite"
-    ? { baseURL: gateway(env, source), model }
-    : { baseURL: "https://api.typesafe.ai", apiKey: required(env, source), model };
+  if (mode === "sprite") {
+    if (!env.TYPESAFE_GATEWAY_URL?.trim()) return;
+    const model = env.TYPESAFE_MODEL?.trim() || "jev-latest";
+    return { baseURL: gateway(env, "TYPESAFE_GATEWAY_URL"), model };
+  }
+  if (env.TYPESAFE_API_KEY?.trim()) {
+    const model = env.TYPESAFE_MODEL?.trim() || "jev-latest";
+    return { baseURL: "https://api.typesafe.ai", apiKey: required(env, "TYPESAFE_API_KEY"), model };
+  }
+  const localURL = env.TYPESAFE_URL?.trim()?.replace(/\/+$/, "");
+  if (!localURL) return;
+  if (!/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(localURL)) {
+    throw new Error("TYPESAFE_URL must be a loopback HTTP address.");
+  }
+  const model = required(env, "TYPESAFE_MODEL");
+  return { baseURL: localURL, model, timeoutMs: 45_000 };
+}
+
+export function localOllamaURL(env: Env): string {
+  const baseURL = (env.OLLAMA_URL?.trim() || "http://127.0.0.1:11434").replace(/\/+$/, "");
+  if (!/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(baseURL)) {
+    throw new Error("OLLAMA_URL must be a loopback HTTP address.");
+  }
+  return baseURL;
 }
 
 function readOllamaConfig(env: Env, mode: Config["mode"]): OllamaConfig | undefined {
@@ -151,14 +219,11 @@ function readOllamaConfig(env: Env, mode: Config["mode"]): OllamaConfig | undefi
   if (mode === "sprite") return { baseURL: gateway(env, "OLLAMA_GATEWAY_URL"), model, timeoutMs: 15_000 };
   // An exported cloud key alone must not send a local budget to the cloud.
   const ollamaMode = env.OLLAMA_MODE?.trim() || "local";
+  if (ollamaMode === "off") return;
   if (ollamaMode === "cloud") {
     return { baseURL: "https://ollama.com", apiKey: required(env, "OLLAMA_API_KEY"), model, timeoutMs: 15_000 };
   }
-  if (ollamaMode !== "local") throw new Error("OLLAMA_MODE must be local or cloud.");
-  const baseURL = (env.OLLAMA_URL?.trim() || "http://127.0.0.1:11434").replace(/\/+$/, "");
-  if (!/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(baseURL)) {
-    throw new Error("OLLAMA_URL must be a loopback HTTP address.");
-  }
+  if (ollamaMode !== "local") throw new Error("OLLAMA_MODE must be local, cloud, or off.");
   // A local model can need time to load on the first request.
-  return { baseURL, model, timeoutMs: 45_000 };
+  return { baseURL: localOllamaURL(env), model, timeoutMs: 45_000 };
 }

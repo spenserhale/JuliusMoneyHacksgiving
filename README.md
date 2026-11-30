@@ -163,6 +163,31 @@ sprite-env services create julius-renewals \
 
 Open the HTTPS Sprite URL in a browser signed into Fly.io as the organization admin. Keep actions require that same browser origin and a matching inbox entry. The service relies on Sprite URL authentication for owner access. [Fly.io Sprite networking](https://docs.fly.io/sprites/concepts/networking) · [Fly.io Services](https://docs.fly.io/sprites/concepts/services)
 
+### Public Sprite with App Login and PWA Web Push
+
+To use the web inbox and `/chat` on a **public** Sprite URL (without needing Fly sign-in on your phone or a Telegram bot), enable App Login and Web Push in `.env.sprite`:
+
+```sh
+sprite config update -s "$SPRITE_NAME" --url-auth public
+```
+
+```dotenv
+APP_MODE=sprite
+PORT=8080
+SPRITE_ORIGIN=https://julius-example.sprites.app
+BOX_CONNECTION_ID=conn_example
+BOX_FILE_ID=123456
+WAKE_TOKEN=replace_with_your_random_scheduler_secret
+APP_PASSWORD=replace_with_a_strong_owner_password
+WEB_PUSH_ENABLED=true
+STATE_DB=/home/sprite/julius/state/inbox.sqlite
+TIME_ZONE=America/Los_Angeles
+```
+
+* **App Login:** Setting `APP_PASSWORD` (at least 12 characters) puts `/`, `/chat`, `/keep/*`, `/budget/*`, and `/push/*` behind `/login` with an `HttpOnly` signed session cookie (`julius_session`). Changing `APP_PASSWORD` invalidates existing sessions.
+* **PWA Web Push:** Setting `WEB_PUSH_ENABLED=true` auto-generates and stores VAPID keys in SQLite (or run `bun run vapid` to pin `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` in `.env.sprite`). Open the app, sign in, and tap **Enable push alerts** (on iPhone/iPad, use Safari's **Share → Add to Home Screen** first and open Julius from your Home Screen).
+* **Proactive wakes:** Schedule a periodic `POST "$SPRITE_ORIGIN/wake"` with `-H "X-Wake-Token: $WAKE_TOKEN"`. When new check-ins arrive, Julius sends an encrypted Web Push notification that opens straight to `/chat`.
+
 ### Schedule the wake from outside the Sprite
 
 Run this POST from an external scheduler, for example daily at 9 a.m. in the owner's time zone. Use the exact HTTPS URL from `sprite info` as `SPRITE_ORIGIN`. Inject the Sprites organization token as `SPRITES_TOKEN` and the app's wake secret as `WAKE_TOKEN`. The first authenticates to Fly's private URL. The second authenticates to Julius.

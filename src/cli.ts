@@ -3,16 +3,18 @@ import { runJuliusChat } from "@julius-money/operator";
 import { createRegisterSource } from "./box";
 import { readConfig } from "./config";
 import { runDoctor } from "./doctor";
+import { generateVapidKeys } from "./push";
 import { createTelegram } from "./telegram";
 
 async function main(args: string[]): Promise<number> {
   const [command, provider] = args;
   if (command === "doctor") return doctor(args.slice(1));
+  if (command === "vapid" && args.length === 1) return printVapidKeys();
   if (command === "telegram-webhook" && args.length === 1) return registerWebhook();
   const snapshotCommand = command === "snapshot" && args.length === 1;
   const chatProvider = command === "chat" && args.length === 2 && (provider === "claude" || provider === "codex")
     ? provider : undefined;
-  if (!snapshotCommand && !chatProvider) throw new Error("Usage: bun run snapshot, bun run chat claude|codex, or bun run doctor [--json]");
+  if (!snapshotCommand && !chatProvider) throw new Error("Usage: bun run snapshot, bun run chat claude|codex, bun run vapid, or bun run doctor [--json]");
 
   const config = readConfig(process.env);
   const { budget, notices } = await createRegisterSource(config).readRegister();
@@ -40,6 +42,13 @@ async function doctor(flags: string[]): Promise<number> {
     ? JSON.stringify({ ok, checks })
     : checks.map(({ name, status, detail }) => `${status.padEnd(6)} ${name.padEnd(8)} ${detail}`).join("\n"));
   return ok ? 0 : 1;
+}
+
+async function printVapidKeys(): Promise<number> {
+  const { publicKey, privateKey } = generateVapidKeys();
+  console.log(`WEB_PUSH_PUBLIC_KEY=${publicKey}`);
+  console.log(`WEB_PUSH_PRIVATE_KEY=${privateKey}`);
+  return 0;
 }
 
 /** Points the bot at this Sprite through the connector, so no bot token is needed here. */

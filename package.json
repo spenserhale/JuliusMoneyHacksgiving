@@ -5,11 +5,13 @@
   "type": "module",
   "workspaces": ["vendor/sdk/*"],
   "scripts": {
+    "dev": "JULIUS_DEV_RELOAD=1 bun --watch src/server.ts",
     "start": "bun src/server.ts",
     "demo": "bun src/demo.ts",
     "build:public-demo": "bun --no-env-file src/public-demo/build.ts",
     "demo:setup": "bun src/setup.ts",
     "doctor": "bun src/cli.ts doctor",
+    "vapid": "bun src/cli.ts vapid",
     "snapshot": "bun src/cli.ts snapshot",
     "chat": "bun src/cli.ts chat",
     "typecheck": "tsc --noEmit",

@@ -1,5 +1,5 @@
 import { readConfig } from "./config";
-import { startServer } from "./server";
+import { resolveLocalOllamaEnv, startServer } from "./server";
 
 type Env = Record<string, string | undefined>;
 
@@ -47,7 +47,16 @@ export async function startDemo(env: Env) {
 
 if (import.meta.main) {
   try {
-    const { created, reachout, origin } = await startDemo(process.env);
+    const env = await resolveLocalOllamaEnv({ ...process.env, APP_MODE: "local" });
+    const { created, reachout, origin } = await startDemo(env);
+    const autoParts: string[] = [];
+    if (env.OLLAMA_MODEL && !process.env.OLLAMA_MODEL?.trim()) autoParts.push(`brain: ${env.OLLAMA_MODEL}`);
+    if (env.TYPESAFE_MODEL && !process.env.TYPESAFE_API_KEY?.trim() && !process.env.TYPESAFE_URL?.trim()) {
+      autoParts.push(`decision: ${env.TYPESAFE_MODEL}`);
+    }
+    if (autoParts.length) {
+      console.log(`Connected to local Ollama (${autoParts.join(", ")}).`);
+    }
     console.log(created
       ? `Scheduled check-in created ${created} new ${created === 1 ? "card" : "cards"}.`
       : "Scheduled check-in found nothing new. Saved answers are unchanged.");

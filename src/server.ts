@@ -1,11 +1,19 @@
 import type { RenewalSource } from "@julius-money/adapters";
 import { budgetCheckIns, selectDueRenewalCheckIns } from "@julius-money/core";
-import { createHash, timingSafeEqual } from "node:crypto";
-import { assistantProviders, createAssistant } from "./assistant";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { assistantProviders, chatFacts, createAssistant } from "./assistant";
+import { AppAuth, readLoginPost, renderLogin, safeNextPath } from "./auth";
 import { createRegisterSource, type Register, type RegisterSource } from "./box";
-import { readConfig, type Config } from "./config";
+import {
+  ChatLog, chatCookie, chatSession, connectionLabel, ownerReply, readChatPost, renderChat,
+} from "./chat";
+import { localOllamaURL, readConfig, type Config } from "./config";
+import type { Fetch } from "./http";
 import { Inbox, type BudgetReply } from "./inbox";
+import { discoverLocalModels } from "./ollama";
 import { renderInbox } from "./page";
+import { createWebPushReachout, PushStore, validatePushSubscription } from "./push";
+import { brandAsset, devReloadJs, manifestJson, pushClientJs, serviceWorkerJs } from "./pwa";
 import { createReachout, type Reachout } from "./reachout";
 import { renewalPromptText, renewalWindowDays } from "./renewal-copy";
 import { pollUpdates, type TelegramUpdate } from "./telegram";
@@ -14,8 +22,8 @@ const personId = "owner";
 
 const responseHeaders = {
   "Cache-Control": "no-store",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
-  "Referrer-Policy": "no-referrer",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+  "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
 };
 
@@ -31,6 +39,16 @@ function textResponse(body: string, status: number, headers?: Record<string, str
 
 function digest(token: string): Buffer {
   return createHash("sha256").update(token).digest();
+}
+
+/** Accepts exact same-origin requests, plus browsers that mask Origin as "null" when Sec-Fetch-Site confirms same-origin. */
+function isSameOriginPost(request: Request, origin: string): boolean {
+  const supplied = request.headers.get("Origin");
+  if (supplied === origin) return true;
+  if ((supplied === null || supplied === "null") && request.headers.get("Sec-Fetch-Site") === "same-origin") {
+    return true;
+  }
+  return false;
 }
 
 async function readBudgetReply(request: Request): Promise<BudgetReply | undefined> {
@@ -50,23 +68,38 @@ export function startServer(
   config: Config,
   source: RenewalSource & Partial<Pick<RegisterSource, "readRegister">> = createRegisterSource(config),
   directReachout: Reachout | undefined = createReachout(config),
+  pushFetch?: Fetch,
+  options?: { devReload?: boolean },
 ) {
   const inbox = new Inbox(config.statePath);
+  const chat = new ChatLog(config.statePath);
+  const auth = config.appPassword ? new AppAuth(config.statePath, config.appPassword) : undefined;
+  const push = config.webPush ? new PushStore(config.statePath, config.webPush) : undefined;
+  const devReload = config.mode === "local" && Boolean(options?.devReload);
+  const bootId = randomUUID();
+  const devClients = new Set<ReadableStreamDefaultController<Uint8Array>>();
+  const { judge, voice } = assistantProviders(config);
   const wakeToken = digest(config.wakeToken);
   const webhookSecret = config.telegram?.webhookSecret ? digest(config.telegram.webhookSecret) : undefined;
+  const webPushReachout = push && !config.telegram && !(config.mode === "sprite" && config.slack)
+    ? createWebPushReachout(push, pushFetch)
+    : undefined;
   const destination = config.telegram ? digest(JSON.stringify(["telegram", config.telegram.chatId])).toString("hex")
-    : config.mode === "local" ? "local" : config.slack &&
-      digest(JSON.stringify([config.slack.gatewayURL, config.slack.dmId])).toString("hex");
+    : config.mode === "sprite" && config.slack
+      ? digest(JSON.stringify([config.slack.gatewayURL, config.slack.dmId])).toString("hex")
+      : webPushReachout ? "web-push"
+      : config.mode === "local" ? "local" : undefined;
   const readRegister = async (): Promise<Register> =>
     source.readRegister ? source.readRegister() : { notices: await source.readUpcoming() };
   const assistant = config.telegram && createAssistant({
-    inbox, personId, telegram: config.telegram, ...assistantProviders(config), readRegister,
+    inbox, personId, telegram: config.telegram, judge, voice, readRegister, transcript: chat,
     wake: () => wakeOnce(allowedOrigin(server?.port ?? config.port)),
   }, config.today);
-  const reachout = directReachout ?? assistant?.deliver;
+  const reachout = directReachout ?? assistant?.deliver ?? webPushReachout;
   const allowedOrigin = (port: number) => config.mode === "sprite"
     ? config.origin
     : `http://127.0.0.1:${port}`;
+  const pageOptions = { signedIn: Boolean(auth), pushEnabled: Boolean(push), devReload };
 
   // Process snapshots in read order, even if scheduler requests overlap.
   let wakeTail = Promise.resolve();
@@ -84,13 +117,16 @@ export function startServer(
       const today = config.today();
       const { budget, notices } = register;
       const month = budget?.month === today.slice(0, 7) ? budget.month : null;
+      const outboxDestination = destination === "web-push" && (!push || push.count() === 0)
+        ? undefined
+        : reachout ? destination : undefined;
       return inbox.publish((keptKeys) =>
         selectDueRenewalCheckIns(notices, { personId, sourceId: source.sourceId, today, windowDays: renewalWindowDays, keptKeys })
           .map((item) => ({ key: item.key, personId, text: renewalPromptText(item) })), personId, {
         sourceId: source.sourceId,
         month,
         prompts: budget && month ? budgetCheckIns(budget, today) : [],
-      }, reachout ? destination : undefined);
+      }, outboxDestination);
     });
     wakeTail = wake.then(() => {}, () => {});
     return wake;
@@ -134,6 +170,57 @@ export function startServer(
       : textResponse("Renewal source unavailable. Try again.", 503);
   }
 
+  function browserSession(request: Request): string {
+    return chatSession(request.headers.get("Cookie")) ?? randomUUID();
+  }
+
+  function chatPage(session: string, origin: string, status: number, error?: string, draft?: string, requestUrl?: string): Response {
+    const requested = requestUrl ? new URL(requestUrl).searchParams.get("thread") : null;
+    const active = requested && chat.isTelegram(requested) ? requested : session;
+    return textResponse(renderChat({
+      messages: chat.list(active),
+      threads: chat.threadsFor(session),
+      activeId: active,
+      connection: connectionLabel(config.ollama, config.typesafe),
+      draft,
+      error,
+      readOnly: active !== session,
+      ...pageOptions,
+    }), status, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
+    });
+  }
+
+  async function postChat(request: Request, origin: string): Promise<Response> {
+    if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+    const session = browserSession(request);
+    const parsed = await readChatPost(request);
+    if ("error" in parsed) return chatPage(session, origin, 400, parsed.error, parsed.draft);
+
+    const earlier = chat.list(session);
+    chat.append(session, "user", parsed.message);
+    let facts: string | undefined;
+    let openCount = 0;
+    try {
+      const { budget } = await readRegister();
+      const open = inbox.openCards(personId);
+      openCount = open.length;
+      if (budget) facts = chatFacts(budget, config.today(), open);
+    } catch {
+      console.error("Register source read failed.");
+    }
+    const reply = await ownerReply({
+      voice, judge, facts, openCount, question: parsed.message,
+      history: earlier.map(({ role, text }) => ({ role, content: text })),
+    });
+    chat.append(session, "assistant", reply);
+    return textResponse("", 303, {
+      Location: "/chat#end",
+      "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
+    });
+  }
+
   async function receiveUpdate(request: Request): Promise<Response> {
     const supplied = request.headers.get("X-Telegram-Bot-Api-Secret-Token");
     if (!assistant || !webhookSecret || !supplied || !timingSafeEqual(digest(supplied), webhookSecret)) {
@@ -143,6 +230,17 @@ export function startServer(
     if (!Number.isSafeInteger(update?.update_id)) return textResponse("Invalid update.", 400);
     await assistant.handle(update!);
     return textResponse("", 200);
+  }
+
+  function binaryResponse(body: Uint8Array, contentType: string): Response {
+    return new Response(new Uint8Array(body), {
+      status: 200,
+      headers: {
+        ...responseHeaders,
+        "Content-Type": contentType,
+        "Cache-Control": "public, max-age=3600",
+      },
+    });
   }
 
   let server: ReturnType<typeof Bun.serve> | undefined;
@@ -166,16 +264,6 @@ export function startServer(
           return receiveUpdate(request);
         }
 
-        // Telegram needs a public Sprite URL, so the web inbox cannot rely on Sprite sign-in.
-        if (webhookSecret && url.pathname !== "/wake") return textResponse("Not found.", 404);
-
-        if (url.pathname === "/") {
-          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
-          return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId)), 200, {
-            "Content-Type": "text/html; charset=utf-8",
-          });
-        }
-
         if (url.pathname === "/wake") {
           if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
           const supplied = request.headers.get("X-Wake-Token");
@@ -193,13 +281,201 @@ export function startServer(
           }
         }
 
+        // Telegram needs a public Sprite URL; without App Login, keep the web inbox closed.
+        if (webhookSecret && !auth) return textResponse("Not found.", 404);
+
+        if (url.pathname === "/manifest.webmanifest") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return textResponse(manifestJson(), 200, { "Content-Type": "application/manifest+json; charset=utf-8" });
+        }
+
+        if (url.pathname === "/sw.js") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return textResponse(serviceWorkerJs, 200, {
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Service-Worker-Allowed": "/",
+          });
+        }
+
+        if (url.pathname === "/push-client.js") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return textResponse(pushClientJs, 200, { "Content-Type": "application/javascript; charset=utf-8" });
+        }
+
+        if (devReload && url.pathname === "/dev-reload.js") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return textResponse(devReloadJs, 200, { "Content-Type": "application/javascript; charset=utf-8" });
+        }
+
+        if (devReload && url.pathname === "/dev/reload") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          listener.timeout(request, 0);
+          const encoder = new TextEncoder();
+          let activeController: ReadableStreamDefaultController<Uint8Array> | undefined;
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              activeController = controller;
+              devClients.add(controller);
+              controller.enqueue(encoder.encode(`retry: 400\ndata: ${bootId}\n\n`));
+              request.signal.addEventListener("abort", () => {
+                devClients.delete(controller);
+                try { controller.close(); } catch {}
+              }, { once: true });
+            },
+            cancel() {
+              if (activeController) devClients.delete(activeController);
+            },
+          });
+          return new Response(stream, {
+            status: 200,
+            headers: {
+              ...responseHeaders,
+              "Content-Type": "text/event-stream; charset=utf-8",
+              Connection: "keep-alive",
+            },
+          });
+        }
+
+        if (url.pathname === "/icon.png") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return binaryResponse(brandAsset("icon"), "image/png");
+        }
+
+        if (url.pathname === "/favicon.png") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return binaryResponse(brandAsset("favicon"), "image/png");
+        }
+
+        if (url.pathname === "/login") {
+          if (!auth) {
+            if (request.method !== "GET") return textResponse("Not found.", 404);
+            return textResponse("", 303, { Location: "/" });
+          }
+          if (request.method === "GET") {
+            const next = safeNextPath(url.searchParams.get("next"), "/chat");
+            if (auth.isAuthenticated(request)) return textResponse("", 303, { Location: next });
+            return textResponse(renderLogin({ next, devReload }), 200, { "Content-Type": "text/html; charset=utf-8" });
+          }
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+          const parsed = await readLoginPost(request);
+          if ("error" in parsed) {
+            return textResponse(renderLogin({ next: parsed.next, error: parsed.error, devReload }), 400, {
+              "Content-Type": "text/html; charset=utf-8",
+            });
+          }
+          const verdict = auth.verifyPassword(parsed.password);
+          if (verdict === "locked") {
+            return textResponse(renderLogin({
+              next: parsed.next,
+              error: "Too many failed attempts. Wait a few minutes and try again.",
+              devReload,
+            }), 429, { "Content-Type": "text/html; charset=utf-8" });
+          }
+          if (verdict === "invalid") {
+            return textResponse(renderLogin({
+              next: parsed.next,
+              error: "That password did not match.",
+              devReload,
+            }), 401, { "Content-Type": "text/html; charset=utf-8" });
+          }
+          return textResponse("", 303, {
+            Location: parsed.next,
+            "Set-Cookie": auth.issueCookie(origin.startsWith("https://")),
+          });
+        }
+
+        if (auth && !auth.isAuthenticated(request)) {
+          if (url.pathname.startsWith("/push/")) {
+            return Response.json({ error: "Sign in required." }, { status: 401, headers: responseHeaders });
+          }
+          if (request.method === "GET") {
+            const next = encodeURIComponent(safeNextPath(url.pathname + url.search, "/chat"));
+            return textResponse("", 303, { Location: `/login?next=${next}` });
+          }
+          return textResponse("Sign in required.", 401);
+        }
+
+        if (url.pathname === "/logout") {
+          if (!auth) return textResponse("Not found.", 404);
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+          return textResponse("", 303, {
+            Location: "/login",
+            "Set-Cookie": auth.clearCookie(origin.startsWith("https://")),
+          });
+        }
+
+        if (url.pathname === "/push/config") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return Response.json({
+            enabled: Boolean(push),
+            publicKey: push?.keys.publicKey ?? null,
+            subscriptionCount: push?.count() ?? 0,
+          }, { headers: responseHeaders });
+        }
+
+        if (url.pathname === "/push/subscribe") {
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+          if (!push) return Response.json({ error: "Web Push is not enabled." }, { status: 404, headers: responseHeaders });
+          const raw = await request.json().catch(() => undefined);
+          const subscription = validatePushSubscription(raw, {
+            allowLoopback: Boolean(pushFetch) || config.mode === "local",
+          });
+          if (!subscription) {
+            return Response.json({ error: "Invalid push subscription." }, { status: 400, headers: responseHeaders });
+          }
+          push.save(subscription);
+          return Response.json({ ok: true, subscriptionCount: push.count() }, { headers: responseHeaders });
+        }
+
+        if (url.pathname === "/push/unsubscribe") {
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+          if (!push) return Response.json({ error: "Web Push is not enabled." }, { status: 404, headers: responseHeaders });
+          const raw = await request.json().catch(() => undefined) as { endpoint?: unknown } | undefined;
+          if (typeof raw?.endpoint !== "string" || !raw.endpoint) {
+            return Response.json({ error: "Provide an endpoint to unsubscribe." }, { status: 400, headers: responseHeaders });
+          }
+          push.remove(raw.endpoint);
+          return Response.json({ ok: true, subscriptionCount: push.count() }, { headers: responseHeaders });
+        }
+
+        if (url.pathname === "/push/test") {
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+          if (!push) return Response.json({ error: "Web Push is not enabled." }, { status: 404, headers: responseHeaders });
+          const result = await push.sendAll({
+            title: "Julius Money",
+            body: "Push alerts are live. Tap to open chat.",
+            url: "/chat",
+            tag: "julius-test",
+          }, pushFetch);
+          return Response.json({ ok: true, ...result }, { headers: responseHeaders });
+        }
+
+        if (url.pathname === "/") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), undefined, pageOptions), 200, {
+            "Content-Type": "text/html; charset=utf-8",
+          });
+        }
+
+        if (url.pathname === "/chat") {
+          if (request.method === "GET") return chatPage(browserSession(request), origin, 200, undefined, undefined, request.url);
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
+          listener.timeout(request, 120);
+          return postChat(request, origin);
+        }
+
         const budgetReply = url.pathname.match(/^\/budget\/([a-f\d-]{36})$/);
         if (budgetReply) {
           if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
-          if (request.headers.get("Origin") !== origin) return textResponse("Forbidden.", 403);
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
           const decision = await readBudgetReply(request);
           if (!decision) {
-            return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), budgetReply[1]), 400, {
+            return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), budgetReply[1], pageOptions), 400, {
               "Content-Type": "text/html; charset=utf-8",
             });
           }
@@ -212,7 +488,7 @@ export function startServer(
         const reply = url.pathname.match(/^\/keep\/([a-f\d-]{36})$/);
         if (reply) {
           if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
-          if (request.headers.get("Origin") !== origin) return textResponse("Forbidden.", 403);
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
 
           // The exact browser origin and private Sprite edge (or loopback)
           // identify the sole inbox owner. The URL identifies their prompt.
@@ -230,6 +506,8 @@ export function startServer(
       },
     });
   } catch (error) {
+    push?.close();
+    chat.close();
     inbox.close();
     throw error;
   }
@@ -243,20 +521,114 @@ export function startServer(
   return {
     origin: allowedOrigin(running.port ?? config.port),
     async close() {
+      for (const controller of devClients) {
+        try { controller.close(); } catch {}
+      }
+      devClients.clear();
       await running.stop(true);
       await stopPolling?.();
       await assistant?.idle();
       await Promise.allSettled(activeWakes);
+      push?.close();
+      chat.close();
       inbox.close();
     },
   };
 }
 
+const defaultPort = 8080;
+const localPortAttempts = 10;
+
+export function isPortInUse(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if ("code" in error && error.code === "EADDRINUSE") return true;
+  return /port \d+ in use/i.test(error.message);
+}
+
+/**
+ * Starts the server from env. In local mode without an explicit PORT, catches
+ * port-in-use errors and tries the next open port through 8089.
+ */
+export function startServerFromEnv(
+  env: Record<string, string | undefined>,
+  options?: { startPort?: number; attempts?: number; devReload?: boolean },
+) {
+  const baseConfig = readConfig(env);
+  const explicitPort = env.PORT !== undefined && env.PORT.trim() !== "";
+  const startPort = options?.startPort ?? (explicitPort ? baseConfig.port : defaultPort);
+  const attempts = baseConfig.mode === "local" && !explicitPort
+    ? (options?.attempts ?? localPortAttempts)
+    : 1;
+  const devReload = options?.devReload ?? (env.JULIUS_DEV_RELOAD === "1");
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const port = startPort + attempt;
+    try {
+      return {
+        app: startServer({ ...baseConfig, port }, undefined, undefined, undefined, { devReload }),
+        config: { ...baseConfig, port },
+        fallbackFrom: attempt > 0 ? startPort : undefined,
+      };
+    } catch (error) {
+      if (!isPortInUse(error)) throw error;
+    }
+  }
+
+  throw new Error(attempts > 1
+    ? `Ports ${startPort}-${startPort + attempts - 1} are in use. Set PORT to an open port.`
+    : `Port ${startPort} is in use. Set PORT to an open port.`);
+}
+
+/** In local dev without explicit models, auto-connect to local Ollama brain (Qwen 27B) and decision (Clef). */
+export async function resolveLocalOllamaEnv(
+  env: Record<string, string | undefined>,
+  fetchImpl: Fetch = globalThis.fetch,
+): Promise<Record<string, string | undefined>> {
+  const mode = env.APP_MODE ?? "local";
+  const ollamaMode = env.OLLAMA_MODE?.trim() || "local";
+  if (mode !== "local" || ollamaMode === "off") return env;
+
+  const needsChat = !env.OLLAMA_MODEL?.trim() && ollamaMode === "local";
+  const needsDecision = !env.TYPESAFE_API_KEY?.trim() && !env.TYPESAFE_URL?.trim();
+  if (!needsChat && !needsDecision) return env;
+
+  const discovered = await discoverLocalModels(localOllamaURL(env), fetchImpl);
+  const next = { ...env };
+  if (needsChat && discovered.chat) {
+    next.OLLAMA_MODEL = discovered.chat.model;
+  }
+  if (needsDecision && discovered.decision) {
+    next.TYPESAFE_URL = discovered.decision.baseURL;
+    next.TYPESAFE_MODEL = discovered.decision.model;
+  }
+  return next;
+}
+
 if (import.meta.main) {
   try {
-    const config = readConfig(process.env);
-    const app = startServer(config);
-    console.log(`Julius inbox ready at ${app.origin}`);
+    const env = await resolveLocalOllamaEnv(process.env);
+    const { app, config, fallbackFrom } = startServerFromEnv(env);
+    const devReload = config.mode === "local" && env.JULIUS_DEV_RELOAD === "1";
+    let closing = false;
+    const shutdown = () => {
+      if (closing) return;
+      closing = true;
+      void app.close().finally(() => process.exit(0));
+    };
+    process.once("SIGINT", shutdown);
+    process.once("SIGTERM", shutdown);
+    if (fallbackFrom !== undefined) {
+      console.log(`Port ${fallbackFrom} is in use; using ${config.port}.`);
+    }
+    const autoParts: string[] = [];
+    if (config.ollama && !process.env.OLLAMA_MODEL?.trim()) autoParts.push(`brain: ${config.ollama.model}`);
+    if (config.typesafe && !process.env.TYPESAFE_API_KEY?.trim() && !process.env.TYPESAFE_URL?.trim()) {
+      autoParts.push(`decision: ${config.typesafe.model}`);
+    }
+    if (autoParts.length) {
+      console.log(`Connected to local Ollama (${autoParts.join(", ")}).`);
+    }
+    console.log(`Julius inbox ready at ${app.origin}${devReload ? " (hot reload on)" : ""}`);
   } catch (error) {
     // Configuration messages name fields only. Avoid printing stack traces.
     console.error(error instanceof Error ? error.message : "Could not start the renewal inbox.");

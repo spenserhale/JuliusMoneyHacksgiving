@@ -2,16 +2,17 @@ import type { Config, SlackConfig } from "./config";
 
 export type Reachout = (count: number, origin: string, cardIds: readonly string[]) => Promise<"simulated" | "sent">;
 
-/** Telegram needs the inbox to send each card, so the server creates that one. */
+/** Telegram and Web Push need server-managed state, so the server creates those. */
 export function createReachout(config: Config): Reachout | undefined {
   if (config.telegram) return;
+  if (config.mode === "sprite" && config.slack) return createSlackReachout(config.slack);
+  if (config.webPush) return;
   if (config.mode === "local") {
     return async (count, origin) => {
       console.info(`[Simulated reachout] ${inboxNudge(count, origin)}`);
       return "simulated";
     };
   }
-  if (config.slack) return createSlackReachout(config.slack);
 }
 
 export function nudge(count: number): string {

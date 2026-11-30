@@ -1,4 +1,5 @@
 import { bearer, postJson, type Fetch } from "./http";
+import type { TypeSafeConfig } from "./typesafe";
 
 export interface OllamaConfig {
   baseURL: string;
@@ -7,13 +8,91 @@ export interface OllamaConfig {
   timeoutMs: number;
 }
 
+export interface LocalOllamaDiscovery {
+  chat?: OllamaConfig;
+  decision?: TypeSafeConfig;
+}
+
+const preferredChatModel = /^qwen[^:]*:27b(?:-mlx)?$/i;
+const fallbackQwen27b = /^qwen[^:]*:27b/i;
+const preferredDecisionModel = /^clef(?::|$)/i;
+
+/**
+ * Probes a loopback Ollama instance for local brain (completion) and decision (/v1/systemone) models.
+ * Prefers Qwen 27B (qwen3.8:27b-mlx) for chat and Clef (clef:latest) for decision when installed.
+ */
+export async function discoverLocalModels(
+  baseURL = "http://127.0.0.1:11434",
+  fetchImpl: Fetch = globalThis.fetch,
+): Promise<LocalOllamaDiscovery> {
+  try {
+    const response = await fetchImpl(`${baseURL}/api/tags`, {
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(1_500),
+    });
+    if (!response.ok) {
+      void response.body?.cancel().catch(() => {});
+      return {};
+    }
+    const body = await response.json() as {
+      models?: { name?: unknown; size?: unknown; capabilities?: unknown }[];
+    } | null;
+    const valid = (body?.models ?? []).filter(
+      (entry): entry is { name: string; size?: number; capabilities?: string[] } =>
+        typeof entry?.name === "string" && entry.name.length > 0,
+    );
+
+    const bySize = (left: { size?: number }, right: { size?: number }) =>
+      (typeof left.size === "number" ? left.size : Infinity) - (typeof right.size === "number" ? right.size : Infinity);
+
+    const completion = valid
+      .filter(({ capabilities }) => !Array.isArray(capabilities) || capabilities.includes("completion"))
+      .sort(bySize);
+    const chatModel = completion.find(({ name }) => preferredChatModel.test(name))?.name
+      ?? completion.find(({ name }) => fallbackQwen27b.test(name))?.name
+      ?? completion[0]?.name;
+
+    const decision = valid
+      .filter(({ capabilities }) => Array.isArray(capabilities) && capabilities.includes("decision"))
+      .sort(bySize);
+    const decisionModel = decision.find(({ name }) => preferredDecisionModel.test(name))?.name
+      ?? decision[0]?.name;
+
+    return {
+      ...(chatModel ? { chat: { baseURL, model: chatModel, timeoutMs: 45_000 } } : {}),
+      ...(decisionModel ? { decision: { baseURL, model: decisionModel, timeoutMs: 45_000 } } : {}),
+    };
+  } catch {
+    return {};
+  }
+}
+
+/** Probes a loopback Ollama instance and picks a completion-capable model. */
+export async function discoverLocalOllama(
+  baseURL = "http://127.0.0.1:11434",
+  fetchImpl: Fetch = globalThis.fetch,
+): Promise<OllamaConfig | undefined> {
+  return (await discoverLocalModels(baseURL, fetchImpl)).chat;
+}
+
 export type SpokenKind = "purchase" | "uncategorized" | "stale" | "overbudget" | "renewal";
+
+export interface ChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
 
 export interface Voice {
   /** One original sentence about the charge, or undefined to keep the template. */
   beat(text: string): Promise<string | undefined>;
   /** A short answer grounded in facts, or undefined when the model strays. */
   answer(question: string, facts: string): Promise<string | undefined>;
+  /**
+   * A grounded answer that can see earlier turns.
+   * The new question is not part of history. The whole reply is checked before it is returned, so it is not streamed.
+   */
+  thread(question: string, facts: string, history: ChatTurn[]): Promise<string | undefined>;
 }
 
 // Keep in step with docs/julius-voice.md in the parent project.
@@ -84,14 +163,17 @@ export function isGrounded(answer: string, facts: string): boolean {
     && [...numbers(answer)].every((value) => known.has(value));
 }
 
+const maxTurns = 8;
+const maxTurnChars = 1_000;
+
 export function createVoice(config: OllamaConfig, fetch?: Fetch): Voice {
-  async function chat(system: string, user: string): Promise<string> {
+  async function complete(messages: { role: "system" | "user" | "assistant"; content: string }[]): Promise<string> {
     const result = await postJson(`${config.baseURL}/api/chat`, {
       model: config.model,
       stream: false,
       think: false,
       options: { temperature: 0.4, num_predict: 200 },
-      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+      messages,
     }, { provider: "Ollama", fetch, headers: bearer(config.apiKey), timeoutMs: config.timeoutMs }) as {
       message?: { content?: unknown };
     } | null;
@@ -100,15 +182,29 @@ export function createVoice(config: OllamaConfig, fetch?: Fetch): Voice {
     return content.trim();
   }
 
+  async function grounded(question: string, facts: string, history: ChatTurn[] = []): Promise<string | undefined> {
+    const prior = history.slice(-maxTurns).flatMap((turn) => {
+      const content = turn.content.trim().slice(0, maxTurnChars);
+      return content ? [{ role: turn.role, content }] : [];
+    });
+    const answer = await complete([
+      { role: "system", content: answerInstructions },
+      ...prior,
+      { role: "user", content: `FACTS\n${facts}\n\nOWNER MESSAGE\n${question.slice(0, maxTurnChars)}` },
+    ]);
+    // A number from the message is not a fact, so the owner cannot talk Julius into one.
+    return isGrounded(answer, facts) ? answer : undefined;
+  }
+
   return {
     async beat(text) {
-      const beat = await chat(beatInstructions, text);
+      const beat = await complete([
+        { role: "system", content: beatInstructions },
+        { role: "user", content: text },
+      ]);
       return isBeat(beat) ? beat : undefined;
     },
-    async answer(question, facts) {
-      const answer = await chat(answerInstructions, `FACTS\n${facts}\n\nOWNER MESSAGE\n${question}`);
-      // A number from the message is not a fact, so the owner cannot talk Julius into one.
-      return isGrounded(answer, facts) ? answer : undefined;
-    },
+    answer: (question, facts) => grounded(question, facts),
+    thread: grounded,
   };
 }

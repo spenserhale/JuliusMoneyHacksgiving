@@ -38,7 +38,12 @@ function renderBudgetCard(entry: BudgetEntry, replyError: boolean): string {
   </li>`;
 }
 
-export function renderInbox(entries: InboxEntry[], budget: BudgetEntry[], replyErrorId?: string): string {
+export function renderInbox(
+  entries: InboxEntry[],
+  budget: BudgetEntry[],
+  replyErrorId?: string,
+  options?: { signedIn?: boolean; pushEnabled?: boolean; devReload?: boolean },
+): string {
   const pending = entries.filter(({ keptAt }) => keptAt === null).length
     + budget.filter(({ status }) => status === "open").length;
   const budgetCards = budget.map((entry) => renderBudgetCard(entry, entry.id === replyErrorId)).join("");
@@ -49,12 +54,20 @@ export function renderInbox(entries: InboxEntry[], budget: BudgetEntry[], replyE
         ? '<span class="saved">Kept this month</span>'
         : `<form method="post" action="/keep/${id}"><button>Keep this month</button></form>`}
     </li>`).join("");
+  const signedIn = Boolean(options?.signedIn);
+  const pushEnabled = Boolean(options?.pushEnabled);
 
   return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#35543f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Julius">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/icon.png">
   <title>Check-in inbox · Julius Money</title>
   <style>
     * { box-sizing: border-box; }
@@ -95,6 +108,24 @@ export function renderInbox(entries: InboxEntry[], budget: BudgetEntry[], replyE
     button:hover { background: #263f2e; }
     button:focus-visible { outline: 3px solid #ae5c26; outline-offset: 3px; }
     .saved { display: inline-block; color: #35543f; font-weight: 650; }
+    a { color: #35543f; font-weight: 650; }
+    nav { margin-top: .8rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+    .logout { margin: 0; }
+    .link-btn {
+      background: transparent; color: #5c5b50; padding: .2rem 0; min-height: auto;
+      font-weight: 650; text-decoration: underline;
+    }
+    .link-btn:hover { background: transparent; color: #25251e; }
+    .push-bar {
+      margin-top: 1rem; padding: .85rem 1rem; display: flex; align-items: center;
+      justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+      background: #fffdfa; border: 1px solid #ded7ca; border-radius: .75rem;
+    }
+    .push-status { font-size: .92rem; color: #5c5b50; }
+    .push-status[data-error="true"] { color: #922d14; font-weight: 650; }
+    .push-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
+    .push-actions button { min-height: 38px; padding: .4rem .8rem; font-size: .9rem; }
+    [hidden] { display: none !important; }
   </style>
 </head>
 <body>
@@ -103,6 +134,18 @@ export function renderInbox(entries: InboxEntry[], budget: BudgetEntry[], replyE
       <p class="brand">Julius Money</p>
       <h1>Check-in inbox</h1>
       <p class="muted">${pending === 1 ? "1 check-in needs your answer" : `${pending} check-ins need your answer`}. None of this gets cheaper sitting here.</p>
+      <nav>
+        <a href="/chat">Chat</a>
+        ${signedIn ? '<form class="logout" method="post" action="/logout"><button class="link-btn" type="submit">Sign out</button></form>' : ""}
+      </nav>
+      ${pushEnabled ? `<div class="push-bar" data-push-controls>
+        <p class="push-status" data-push-status>Checking push alert status…</p>
+        <div class="push-actions">
+          <button type="button" data-push-enable hidden>Enable push alerts</button>
+          <button type="button" class="secondary" data-push-test hidden>Test alert</button>
+          <button type="button" class="secondary" data-push-disable hidden>Turn off</button>
+        </div>
+      </div>` : ""}
     </header>
     <section>
       <h2>Renewals</h2>
@@ -116,6 +159,8 @@ export function renderInbox(entries: InboxEntry[], budget: BudgetEntry[], replyE
       <ul>${budgetCards}</ul>
     </section>` : ""}
   </main>
+  ${pushEnabled ? '<script src="/push-client.js" defer></script>' : ""}
+  ${options?.devReload ? '<script src="/dev-reload.js" defer></script>' : ""}
 </body>
 </html>`;
 }

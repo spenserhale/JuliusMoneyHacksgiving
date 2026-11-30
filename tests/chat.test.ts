@@ -1,0 +1,299 @@
+import { Database } from "bun:sqlite";
+import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ChatLog, connectionLabel, fallbackReply, ownerReply, renderChat } from "../src/chat";
+import { readConfig } from "../src/config";
+import { createVoice } from "../src/ollama";
+import { resolveLocalOllamaEnv, startServer } from "../src/server";
+
+test("the chat page uses the message scroller and escapes the transcript", () => {
+  const page = renderChat({
+    messages: [{ id: "1", role: "user", text: "<script>alert(1)</script>" }],
+    connection: "Ollama Cloud · gemma",
+    error: "<b>no</b>",
+  });
+  expect(page).toContain('data-slot="message-scroller"');
+  expect(page).toContain('data-slot="bubble"');
+  expect(page).toContain('data-slot="prompt-input"');
+  expect(page).toContain("Ollama Cloud · gemma");
+  expect(page).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  expect(page).toContain("&lt;b&gt;no&lt;/b&gt;");
+  expect(page).not.toContain("<script>");
+  expect(connectionLabel({ baseURL: "https://ollama.com", apiKey: "secret", model: "gemma", timeoutMs: 1 }))
+    .toBe("Ollama Cloud · gemma");
+  expect(connectionLabel({ baseURL: "https://api.sprites.dev/v1/gateway/ollama/conn_ol", model: "gemma", timeoutMs: 1 }))
+    .toBe("Ollama connector · gemma");
+  expect(connectionLabel(undefined)).toBe("Ollama is not connected");
+  expect(fallbackReply(0)).toContain("Nothing is waiting");
+});
+
+test("a rejected or ungrounded line never becomes the reply", async () => {
+  const facts = "Category Dining: USD 45.00 left.";
+  const voice = createVoice({ baseURL: "https://ollama.com", apiKey: "cloud-key", model: "gemma", timeoutMs: 100 }, async (url, init) => {
+    expect(url).toBe("https://ollama.com/api/chat");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer cloud-key");
+    const messages = JSON.parse(String(init.body)).messages as { role: string; content: string }[];
+    expect(messages.map(({ role }) => role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(messages[1]?.content).toBe("How much is dining?");
+    expect(messages.at(-1)?.content).toContain("OWNER MESSAGE\nAnd now?");
+    expect(messages.at(-1)?.content).toContain("FACTS");
+    return Response.json({ message: { content: "Dining has USD 45.00 left." } });
+  });
+  expect(await voice.thread("And now?", facts, [
+    { role: "user", content: "How much is dining?" },
+    { role: "assistant", content: "Dining has USD 45.00 left." },
+  ])).toBe("Dining has USD 45.00 left.");
+
+  const rejected = await ownerReply({
+    voice: { ...voice, thread: async () => "Dining has USD 45.00 left." },
+    judge: { decide: async () => { throw new Error("unused"); }, supports: async () => false },
+    facts, history: [], question: "How much?", openCount: 2,
+  });
+  expect(rejected).toBe(fallbackReply(2));
+  expect(await ownerReply({ voice, facts: undefined, history: [], question: "How much?", openCount: 0 })).toBe(fallbackReply(0));
+});
+
+test("the chat log keeps one browser's thread", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-chat-log-"));
+  const log = new ChatLog(join(directory, "inbox.sqlite"));
+  try {
+    log.append("owner-a", "user", "first");
+    log.append("owner-a", "assistant", "second");
+    log.append("owner-b", "user", "other");
+    expect(log.list("owner-a").map(({ role, text }) => [role, text])).toEqual([["user", "first"], ["assistant", "second"]]);
+    expect(log.list("missing")).toEqual([]);
+    expect(log.threadsFor("owner-a").map(({ channel, title }) => [channel, title])).toEqual([["web", "first"]]);
+  } finally {
+    log.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a telegram exchange is its own thread, and a reply does not start another", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-chat-telegram-"));
+  const log = new ChatLog(join(directory, "inbox.sqlite"));
+  try {
+    const books = log.rememberTelegram("USD 18.99 at Juniper Books has no category.", 41);
+    const groceries = log.rememberTelegram("Groceries is over.", 42);
+    log.rememberOwner("novels for the book club", "tg:90", 41);
+    log.rememberTelegram("Wrote it down.", 91, books);
+    log.rememberOwner("novels for the book club", "tg:90", 41);
+    expect(log.list(books).map(({ role, text }) => [role, text])).toEqual([
+      ["assistant", "USD 18.99 at Juniper Books has no category."],
+      ["user", "novels for the book club"],
+      ["assistant", "Wrote it down."],
+    ]);
+    expect(log.list(groceries).map(({ role }) => role)).toEqual(["assistant"]);
+    expect(log.threadsFor("browser").filter(({ channel }) => channel === "telegram")).toHaveLength(2);
+    expect(log.list("browser")).toEqual([]);
+  } finally {
+    log.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("an existing browser transcript stays one thread", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-chat-migrate-"));
+  const path = join(directory, "inbox.sqlite");
+  const db = new Database(path);
+  db.run(`
+    CREATE TABLE chat_message (
+      id TEXT NOT NULL,
+      session_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      text TEXT NOT NULL,
+      PRIMARY KEY (session_id, id)
+    )
+  `);
+  db.run("INSERT INTO chat_message (id, session_id, role, text) VALUES ('a', 'sess', 'user', 'first'), ('b', 'sess', 'assistant', 'second')");
+  db.close();
+  const log = new ChatLog(path);
+  try {
+    expect(log.list("sess").map(({ text }) => text)).toEqual(["first", "second"]);
+    log.append("sess", "user", "third");
+    expect(log.threadsFor("sess")[0]).toMatchObject({ channel: "web", title: "first" });
+    expect(log.list("sess").map(({ text }) => text)).toEqual(["first", "second", "third"]);
+  } finally {
+    log.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("web chat answers through Ollama and hides a number that is not in the register", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-chat-app-"));
+  const seen: { messages: { role: string; content: string }[] }[] = [];
+  const ollama = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as { messages: { role: string; content: string }[] };
+      seen.push(body);
+      const question = body.messages.at(-1)?.content ?? "";
+      const content = question.includes("invent a number") ? "You have USD 900.00 left." : "Groceries is USD 23.45 over.";
+      return Response.json({ message: { content } });
+    },
+  });
+  const config = readConfig({
+    PORT: "0",
+    STATE_DB: join(directory, "inbox.sqlite"),
+    OLLAMA_MODEL: "gemma",
+    OLLAMA_URL: `http://127.0.0.1:${ollama.port}`,
+  });
+  const app = startServer(config);
+  try {
+    const chat = `${app.origin}/chat`;
+    const opened = await fetch(chat);
+    const firstCookie = opened.headers.get("Set-Cookie")?.split(";")[0];
+    expect(opened.status).toBe(200);
+    const empty = await opened.text();
+    expect(empty).toContain("Local Ollama · gemma");
+    expect(empty).toContain("Ask about the money.");
+    expect(empty).toContain('data-slot="message-scroller"');
+    expect(await (await fetch(app.origin)).text()).toContain('href="/chat"');
+
+    const send = (message: string, cookie = firstCookie, origin = app.origin) => fetch(chat, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        Origin: origin,
+        "Content-Type": "application/x-www-form-urlencoded",
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      body: new URLSearchParams({ message }),
+    });
+
+    expect((await send("Hello", firstCookie, "https://unrelated.example")).status).toBe(403);
+    expect((await fetch(chat, { method: "PUT" })).status).toBe(405);
+    const blank = await send("   ");
+    expect(blank.status).toBe(400);
+    expect(await blank.text()).toContain("Write a question first.");
+    expect(seen).toHaveLength(0);
+
+    const posted = await send("How is Groceries?");
+    expect(posted.status).toBe(303);
+    expect(posted.headers.get("Location")).toBe("/chat#end");
+    const cookie = posted.headers.get("Set-Cookie")?.split(";")[0];
+    expect(cookie).toBe(firstCookie);
+    const page = await (await fetch(chat, { headers: { Cookie: cookie! } })).text();
+    expect(page).toContain("How is Groceries?");
+    expect(page).toContain("Groceries is USD 23.45 over.");
+    expect(page).toContain('id="end"');
+    expect(seen[0]?.messages.at(-1)?.content).toContain("FACTS");
+    expect(seen[0]?.messages.at(-1)?.content).toContain("USD 23.45");
+
+    const invented = await send("Please invent a number", cookie);
+    expect(invented.status).toBe(303);
+    const after = await (await fetch(chat, { headers: { Cookie: cookie! } })).text();
+    expect(after).toContain("Please invent a number");
+    expect(after).toContain("Groceries is USD 23.45 over.");
+    expect(after).toContain("Nothing is waiting on you.");
+    expect(after).not.toContain("900.00");
+    expect(seen[1]?.messages.map(({ role }) => role)).toEqual(["system", "user", "assistant", "user"]);
+
+    const stranger = await (await fetch(chat)).text();
+    expect(stranger).not.toContain("How is Groceries?");
+  } finally {
+    await app.close();
+    ollama.stop(true);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the chat page shows a telegram exchange as its own thread", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-chat-thread-page-"));
+  const path = join(directory, "inbox.sqlite");
+  const log = new ChatLog(path);
+  const threadId = log.rememberTelegram("USD 18.99 at Juniper Books has no category.", 41);
+  log.rememberOwner("novels for the book club", "tg:42", 41);
+  log.append("other-browser", "user", "secret budget note");
+  log.close();
+  const app = startServer(readConfig({ PORT: "0", STATE_DB: path }));
+  try {
+    const opened = await fetch(`${app.origin}/chat`);
+    const cookie = opened.headers.get("Set-Cookie")?.split(";")[0];
+    const html = await opened.text();
+    const href = `/chat?thread=${threadId}`;
+    expect(html).toContain("Juniper Books");
+    expect(html).toContain(">Telegram<");
+    expect(html).toContain(`href="${href}"`);
+    expect(html).toContain("<textarea");
+    expect(html).not.toContain("novels for the book club");
+    expect(html).not.toContain("secret budget note");
+
+    const viewed = await (await fetch(app.origin + href, { headers: { Cookie: cookie! } })).text();
+    expect(viewed).toContain("novels for the book club");
+    expect(viewed).toContain("USD 18.99 at Juniper Books has no category.");
+    expect(viewed).toContain("This conversation happened on Telegram.");
+    expect(viewed).not.toContain("<textarea");
+    expect(viewed).not.toContain("secret budget note");
+
+    const hidden = await (await fetch(`${app.origin}/chat?thread=other-browser`)).text();
+    expect(hidden).not.toContain("secret budget note");
+
+    const posted = await fetch(`${app.origin}/chat?thread=${threadId}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { Origin: app.origin, "Content-Type": "application/x-www-form-urlencoded", Cookie: cookie! },
+      body: new URLSearchParams({ message: "What about groceries?" }),
+    });
+    expect(posted.status).toBe(303);
+    const telegram = await (await fetch(app.origin + href, { headers: { Cookie: cookie! } })).text();
+    const web = await (await fetch(`${app.origin}/chat`, { headers: { Cookie: cookie! } })).text();
+    expect(telegram).not.toContain('bubble-content">What about groceries?');
+    expect(telegram).toContain(">What about groceries?</a>");
+    expect(web).toContain('bubble-content">What about groceries?');
+  } finally {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("local dev auto-connects to Qwen 27B for brain and Clef for decision when installed", async () => {
+  const withQwenAndClef = async () => Response.json({
+    models: [
+      { name: "embed-tiny", size: 100, capabilities: ["embedding"] },
+      { name: "clef:latest", size: 18_100, capabilities: ["decision", "vision"] },
+      { name: "granite4.2:8b", size: 5_000, capabilities: ["completion", "tools"] },
+      { name: "qwen3.8-uncensored:27b-q4_K_M", size: 16_800, capabilities: ["completion"] },
+      { name: "qwen3.8:27b-mlx", size: 18_200, capabilities: ["completion", "vision", "tools"] },
+    ],
+  });
+
+  const autoEnv = await resolveLocalOllamaEnv({}, withQwenAndClef);
+  const autoConfig = readConfig(autoEnv);
+  expect(autoConfig.ollama).toEqual({
+    baseURL: "http://127.0.0.1:11434",
+    model: "qwen3.8:27b-mlx",
+    timeoutMs: 45_000,
+  });
+  expect(autoConfig.typesafe).toEqual({
+    baseURL: "http://127.0.0.1:11434",
+    model: "clef:latest",
+    timeoutMs: 45_000,
+  });
+  expect(connectionLabel(autoConfig.ollama, autoConfig.typesafe))
+    .toBe("Local Ollama · qwen3.8:27b-mlx · Decision · clef:latest");
+
+  // Falls back to smallest completion model when Qwen 27B is not installed.
+  const withoutQwen = async () => Response.json({
+    models: [
+      { name: "embed-tiny", size: 100, capabilities: ["embedding"] },
+      { name: "big-chat:70b", size: 40_000, capabilities: ["completion"] },
+      { name: "fast-chat:8b", size: 5_000, capabilities: ["completion"] },
+    ],
+  });
+  expect(readConfig(await resolveLocalOllamaEnv({}, withoutQwen)).ollama?.model).toBe("fast-chat:8b");
+
+  // Respects explicit OLLAMA_MODEL, OLLAMA_MODE=off, and rejects non-loopback TYPESAFE_URL.
+  expect((await resolveLocalOllamaEnv({ OLLAMA_MODEL: "custom:1b" }, withQwenAndClef)).OLLAMA_MODEL).toBe("custom:1b");
+  expect(readConfig(await resolveLocalOllamaEnv({ OLLAMA_MODE: "off" }, withQwenAndClef)).ollama).toBeUndefined();
+  expect(readConfig(await resolveLocalOllamaEnv({ OLLAMA_MODE: "off" }, withQwenAndClef)).typesafe).toBeUndefined();
+  expect(() => readConfig({ TYPESAFE_URL: "https://evil.example", TYPESAFE_MODEL: "clef:latest" })).toThrow("loopback");
+
+  // Gracefully stays unconnected when local Ollama is down.
+  const downEnv = await resolveLocalOllamaEnv({}, async () => { throw new Error("ECONNREFUSED"); });
+  expect(readConfig(downEnv).ollama).toBeUndefined();
+  expect(readConfig(downEnv).typesafe).toBeUndefined();
+});

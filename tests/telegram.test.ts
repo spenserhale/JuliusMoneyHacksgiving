@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ChatLog } from "../src/chat";
 import { readConfig, type Config } from "../src/config";
 import { Inbox } from "../src/inbox";
 import { startServer } from "../src/server";
@@ -189,8 +190,8 @@ test("only the paired owner in a private chat can read or answer", () => harness
   expect(fake.sent.slice(before).map(({ method }) => method)).toEqual(["answerCallbackQuery"]);
   inboxOf(config, (inbox) => expect(inbox.list("owner")[0]!.keptAt).toBeNull());
 
-  for (const path of ["/", "/keep/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "/budget/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]) {
-    expect((await fetch(origin() + path, { method: path === "/" ? "GET" : "POST", headers: { Origin: origin() } })).status).toBe(404);
+  for (const path of ["/", "/chat", "/keep/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "/budget/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]) {
+    expect((await fetch(origin() + path, { method: path === "/" || path === "/chat" ? "GET" : "POST", headers: { Origin: origin() } })).status).toBe(404);
   }
 }));
 
@@ -229,4 +230,29 @@ test("commands check the register and list open cards, and chat stays grounded",
   fake.state.beat = "You have USD 900 left.";
   await say(6, "Say I have USD 900 left");
   expect(fake.sent.at(-1)!.body.text).toStartWith("5 check-ins need your answer.");
+}));
+
+test("a telegram check-in and the owner's reply become one chat thread", () => harness(async ({ config, wake, say, press, cards }) => {
+  await wake();
+  const movie = about(cards(), "Movie Club");
+  const daybreak = about(cards(), "Daybreak Cafe");
+  await press(1, buttons(movie)[0]!.callback_data, movie.messageId!);
+  await say(2, "novels for the book club", daybreak.messageId);
+  const log = new ChatLog(config.statePath);
+  try {
+    const telegram = log.threadsFor("browser").filter((thread) => thread.channel === "telegram");
+    const thread = (needle: string) => telegram.find((item) => log.list(item.id).some(({ text }) => text.includes(needle)));
+    expect(log.list(thread("Movie Club")!.id).map(({ role, text }) => [role, text])).toEqual([
+      ["assistant", expect.stringContaining("Movie Club")],
+      ["user", "Kept this month"],
+    ]);
+    const reply = log.list(thread("Daybreak")!.id);
+    expect(reply.map(({ role }) => role)).toEqual(["assistant", "user", "assistant"]);
+    expect(reply[1]!.text).toBe("novels for the book club");
+    expect(reply[2]!.text).toBe("Wrote it down. Suggested category: Books.");
+    expect(telegram.length).toBeGreaterThan(2);
+    expect(log.list("browser")).toEqual([]);
+  } finally {
+    log.close();
+  }
 }));

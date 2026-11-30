@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFixtureSource } from "../src/box";
 import { readConfig } from "../src/config";
-import { startServer } from "../src/server";
+import { startServer, startServerFromEnv } from "../src/server";
 
 test("authorized concurrent wakes create one prompt and Keep survives a server restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "julius-app-test-"));
@@ -121,4 +121,54 @@ test("Sprite mode requires explicit private origin, scheduler secret, and Box ID
     port: 8080,
     box: { connectionId: options.BOX_CONNECTION_ID, fileId: options.BOX_FILE_ID },
   });
+});
+
+test("local startServerFromEnv falls back to the next open port when the default port is busy", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-port-fallback-"));
+  const blocker = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("busy") });
+  const busyPort = blocker.port!;
+  let started: ReturnType<typeof startServerFromEnv> | undefined;
+  try {
+    // Without explicit PORT, fallback moves to the next free port.
+    started = startServerFromEnv(
+      { STATE_DB: join(directory, "inbox.sqlite") },
+      { startPort: busyPort, attempts: 5 },
+    );
+    expect(started.fallbackFrom).toBe(busyPort);
+    expect(started.config.port).toBeGreaterThan(busyPort);
+    expect((await fetch(started.app.origin)).status).toBe(200);
+
+    // Explicit PORT never silently moves; it reports the conflict clearly.
+    expect(() => startServerFromEnv({
+      PORT: String(busyPort),
+      STATE_DB: join(directory, "inbox.sqlite"),
+    })).toThrow(`Port ${busyPort} is in use`);
+  } finally {
+    await started?.app.close();
+    await blocker.stop(true);
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("dev reload exposes SSE boot ID and client script only in local dev mode", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-dev-reload-"));
+  const statePath = join(directory, "inbox.sqlite");
+  const { app } = startServerFromEnv({ PORT: "0", STATE_DB: statePath, JULIUS_DEV_RELOAD: "1" });
+  try {
+    const html = await (await fetch(`${app.origin}/chat`)).text();
+    expect(html).toContain('src="/dev-reload.js"');
+    expect((await fetch(`${app.origin}/dev-reload.js`)).status).toBe(200);
+
+    const sse = await fetch(`${app.origin}/dev/reload`);
+    expect(sse.status).toBe(200);
+    expect(sse.headers.get("Content-Type")).toContain("text/event-stream");
+    const reader = sse.body!.getReader();
+    const { value } = await reader.read();
+    const chunk = new TextDecoder().decode(value);
+    expect(chunk).toMatch(/data: [0-9a-f-]{36}\n\n/);
+    await reader.cancel();
+  } finally {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
 });

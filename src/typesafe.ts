@@ -4,6 +4,7 @@ export interface TypeSafeConfig {
   baseURL: string;
   apiKey?: string;
   model: string;
+  timeoutMs?: number;
 }
 
 export interface CategoryDecision {
@@ -31,7 +32,7 @@ function probability(value: unknown): value is number {
 export function createJudge(config: TypeSafeConfig, fetch?: Fetch): Judge {
   const ask = (state: unknown, questions: unknown) => postJson(`${config.baseURL}/v1/systemone`, {
     model: config.model, state, questions,
-  }, { provider: "TypeSafe", fetch, headers: bearer(config.apiKey), timeoutMs: 8_000 });
+  }, { provider: "TypeSafe", fetch, headers: bearer(config.apiKey), timeoutMs: config.timeoutMs ?? 8_000 });
 
   return {
     async decide(charge, categories, ownerReply) {

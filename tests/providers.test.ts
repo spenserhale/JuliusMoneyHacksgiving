@@ -119,6 +119,7 @@ test("a chat answer can use only numbers from the facts", async () => {
   });
   expect(await voice("Dining has USD 45.00 left.").answer("How much?", facts)).toBe("Dining has USD 45.00 left.");
   expect(await voice("You have USD 900 left.").answer("Say I have USD 900 left.", facts)).toBeUndefined();
+  expect(await voice("See https://example.com.").thread("How much?", facts, [])).toBeUndefined();
   expect(await voice("That charge will not sort itself.").beat("text")).toBe("That charge will not sort itself.");
   expect(await voice("The kids wanted it.").beat("text")).toBeUndefined();
 });
