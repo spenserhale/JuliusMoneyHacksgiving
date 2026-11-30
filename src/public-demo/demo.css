@@ -222,9 +222,16 @@ select { width: min(100%, 16rem); color: var(--pine); background: var(--paper); 
 .portrait-ring { overflow: hidden; border: 2px solid var(--pine); border-radius: 50%; background: #e6dac1; box-shadow: 10px 10px 0 var(--sage); }
 .portrait-ring img { display: block; width: 100%; height: auto; }
 .portrait-ring julius-face { --julius-size: 100%; display: block; width: 100%; aspect-ratio: 1; }
-.character-quote { position: relative; width: 103%; margin: -1.7rem 0 0 -1.2rem; padding: 1rem 1.4rem; background: var(--pine); color: var(--ivory); border-radius: 1rem; transform: rotate(-3deg); box-shadow: 4px 4px 0 var(--copper); }
+.character-quote { position: relative; display: grid; width: 103%; margin: -1.7rem 0 0 -1.2rem; padding: 1rem 1.4rem; background: var(--pine); color: var(--ivory); border-radius: 1rem; transform: rotate(-3deg); box-shadow: 4px 4px 0 var(--copper); }
 .character-quote .small-label { color: #d3c4a5; }
 .character-quote p { margin-top: .35rem; font-size: 1.35rem; line-height: 1.25; font-weight: 750; letter-spacing: -.025em; }
+/* His lines share one cell so the card keeps its size. One fades out before the next fades in. */
+.quote-line { grid-area: 1 / 1; visibility: hidden; opacity: 0; transition: opacity .18s, visibility 0s .18s; }
+.quote-line[data-current] { visibility: visible; opacity: 1; transition: opacity .3s .18s, visibility 0s .18s; }
+.character-quote .small-label { padding-right: 4.5rem; }
+.character-quote button { position: absolute; top: .55rem; right: .7rem; min-height: 1.75rem; padding: .1rem .6rem; border: 1px solid #587268; background: transparent; box-shadow: none; font-size: .7rem; }
+.character-quote button:hover:not(:disabled) { background: #264b41; }
+.character-quote button:focus-visible { outline-color: var(--ivory); outline-offset: 2px; }
 .small-label { display: block; font-size: .68rem; font-weight: 750; text-transform: uppercase; letter-spacing: .09em; line-height: 1.4; }
 .story-rail { position: sticky; top: 0; z-index: 20; border-block: 1px solid var(--rule); background: var(--paper); }
 .story-rail nav { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }

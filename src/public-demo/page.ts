@@ -1,5 +1,5 @@
 import { demoName } from "../demo-person";
-import { createClips, renderClip, type Clip } from "./clips";
+import { createClips, cueList, renderClip, type Clip, type Cue } from "./clips";
 import type { createSavingsDemo } from "./scenarios";
 import { storyRoutes, type StoryId } from "./story-routes";
 
@@ -40,9 +40,28 @@ function renderStory(story: Story, clip: Clip, waiting: number): string {
   </section>`;
 }
 
+/** What he says in the hero, and what his face does with it. Each line is the question that ends his clip's prompt. */
+function heroLines(clips: ReturnType<typeof createClips>, { subscriptions, reallocation, goals }: ReturnType<typeof createSavingsDemo>) {
+  const question = (id: StoryId) => {
+    const text = clips[id].prompt?.split(/(?<=[.?!]) /).at(-1);
+    if (!text?.endsWith("?")) throw new Error(`The ${id} prompt must end with its question.`);
+    return text;
+  };
+  const renewal = subscriptions.rows.at(-1)!;
+  const lines: { label: string; question: string; cues: Cue[] }[] = [
+    { label: "Julius has entered the chat", question: question("delivery"), cues: [[0, "welcome"], [1300, "skeptical"]] },
+    { label: `${renewal.service} renews for ${renewal.amount}`, question: question("streaming"), cues: [[0, "thinking"], [1900, "skeptical"]] },
+    { label: `${reallocation.over.name} is over by ${reallocation.over.amount}`, question: question("reallocation"), cues: [[0, "surprised"], [1500, "concerned"]] },
+    { label: `On budget, ${goals.total} left`, question: question("goals"), cues: [[0, "neutral"], [900, "pleased"]] },
+  ];
+  return lines;
+}
+
 export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): string {
   const { sampleDate, delivery, subscriptions, reallocation, goals, data } = demo;
   const clips = createClips(demo);
+  const quotes = heroLines(clips, demo).map(({ label, question, cues }, index) =>
+    `<div class="quote-line" data-cues="${cueList(cues)}"${index ? "" : " data-current"}><span class="small-label">${label}</span><p>“${question}”</p></div>`).join("");
   const canonical = "https://hacksgiving.julius.money/";
   const repository = "https://github.com/spenserhale/JuliusMoneyHacksgiving";
   const description = "Meet Julius Money: a stern, practical voice for keeping more of your money. See delivery, subscription, and over-budget check-ins, the month that gets a smile out of him, and charts in the chat.";
@@ -122,10 +141,10 @@ export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): st
         <p class="hero-lede">Meet Julius. A stern father figure for your spending, with a practical way to keep more of what you earn.</p>
         <a class="text-link hero-scroll" href="#delivery">See what he notices <span aria-hidden="true">↓</span></a>
       </div>
-      <div class="hero-character">
+      <div class="hero-character" data-hero>
         <p class="character-note">Someone’s watching<br>the dollars.</p>
         <div class="portrait-ring"><julius-face expression="skeptical" idle stylesheet="/face.css" label="Julius, keeping an eye on the household’s money"><img src="/julius.png" alt="Julius, keeping an eye on the household’s money" width="400" height="400"></julius-face></div>
-        <div class="character-quote"><span class="small-label">Julius has entered the chat</span><p>“Are we using the kitchen next time?”</p></div>
+        <div class="character-quote">${quotes}<button type="button" data-motion-toggle="Julius" aria-label="Pause Julius" hidden>Pause</button></div>
       </div>
     </header>
     <div class="story-rail">

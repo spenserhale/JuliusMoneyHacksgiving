@@ -2,12 +2,13 @@ import { renderAssistantContent } from "../chat-rich";
 import { demoName } from "../demo-person";
 import { escapeHtml } from "../page";
 import { nudge } from "../reachout";
+import type { JuliusFace } from "./brand/rig/julius-face.js";
 import type { createSavingsDemo } from "./scenarios";
 import type { StoryId } from "./story-routes";
 
 /**
  * Looping mockups of the chat for the homepage stories. The motion is CSS keyframes in clips.css;
- * landing.ts only poses the face, pauses clips that are off screen, and runs the Pause button.
+ * landing.ts only plays the face's cues, pauses clips that are off screen, and runs the Pause button.
  * Every element's resting style is the last frame, so reduced motion shows the finished conversation.
  */
 interface SlipRow {
@@ -21,8 +22,17 @@ interface SlipRow {
   total?: boolean;
 }
 
+/** A face and when he makes it: percent of the timeline in a clip, milliseconds into a line in the hero. */
+export type Cue = readonly [at: number, expression: JuliusFace["expression"]];
+
+export function cueList(cues: readonly Cue[]): string {
+  return cues.map((cue) => cue.join(" ")).join(",");
+}
+
 export interface Clip {
   id: StoryId;
+  /** What his face does, matched to what is on screen. The last one is the resting face. */
+  cues: readonly Cue[];
   /** What happens before Julius speaks, for people who cannot see the clip. */
   opening: string;
   slipTitle?: string;
@@ -69,27 +79,18 @@ function renderRow(row: SlipRow, start: number): string {
           </li>`;
 }
 
-/** Mood labels and poses follow chat-ui.js: welcome, skeptical, thinking while you type and wait, then back. */
-function moods(clip: Clip): { cues: string; labels: string } {
+/** Mood labels follow chat-ui.js: ready, keeping an eye out, thinking while you type and wait, then back. */
+function moodLabels(clip: Clip): string {
   const label = (window: string, text: string) => `<span class="${window}">${text}</span>`;
   const ledger = "Keeping an eye on the ledger";
-  if (clip.pleased) {
-    return {
-      cues: "0 skeptical,20 pleased",
-      labels: label("w-0-20", ledger) + label("w-20-100", "Now that’s under budget"),
-    };
-  }
+  const checking = "Checking the register…";
+  if (clip.pleased) return label("w-0-20", ledger) + label("w-20-60", "Now that’s under budget") + label("w-60-74", checking);
   if (clip.answer) {
-    return {
-      cues: "0 welcome,8 thinking,32 skeptical",
-      labels: label("d-ready", "Ready when you are") + label("d-typing", "Thinking…")
-        + label("d-checking", "Checking the register…") + label("d-ledger", ledger),
-    };
+    return label("d-ready", "Ready when you are") + label("d-typing", "Thinking…")
+      + label("d-checking", checking) + label("d-ledger", ledger);
   }
-  const waiting = label("w-46-60", "Thinking…") + label("w-60-74", "Checking the register…");
-  return clip.push
-    ? { cues: "0 welcome,20 skeptical,46 thinking,74 skeptical", labels: label("w-0-20", "Ready when you are") + label("w-20-46", ledger) + waiting }
-    : { cues: "0 skeptical,46 thinking,74 skeptical", labels: label("w-0-46", ledger) + waiting };
+  const opening = clip.push ? label("w-0-20", "Ready when you are") + label("w-20-46", ledger) : label("w-0-46", ledger);
+  return opening + label("w-46-60", "Thinking…") + label("w-60-74", checking);
 }
 
 /** The chat's own table, chart, and tidbits. Bars become SVG because the page's policy blocks style attributes. */
@@ -101,7 +102,7 @@ function richAnswer(text: string): string {
 }
 
 export function renderClip(clip: Clip, caption: string, waiting = 0): string {
-  const { cues, labels } = moods(clip);
+  const resting = clip.cues.at(-1)![1];
   const rows = clip.rows ?? [];
   const first = clip.push ? 20 : 4;
   const step = rows.length > 4 ? 3 : 6;
@@ -124,13 +125,13 @@ export function renderClip(clip: Clip, caption: string, waiting = 0): string {
                 ${thinking}
                 <p class="clip-julius in-74">${savedReply}</p>
               </div>`;
-  return `<figure class="clip ${name}" data-clip data-cues="${cues}">
+  return `<figure class="clip ${name}" data-clip data-cues="${cueList(clip.cues)}">
       <div class="clip-view" role="img" aria-label="${attribute(description)}">
         <div class="clip-app">
           <div class="clip-rail">
             <p class="clip-bar-top"><b>Julius Money</b></p>
-            <div class="clip-arch"><i class="clip-ring"></i><julius-face expression="${clip.pleased ? "pleased" : "skeptical"}" stylesheet="/face.css" decorative><img src="${clip.pleased ? "/julius-pleased.svg" : "/julius.png"}" alt="" width="184" height="184"></julius-face></div>
-            <p class="clip-mood"><i class="clip-waves"><i></i><i></i><i></i></i><span class="clip-labels">${labels}</span></p>
+            <div class="clip-arch"><i class="clip-ring"></i><julius-face expression="${resting}" idle stylesheet="/face.css" decorative><img src="${clip.pleased ? "/julius-pleased.svg" : "/julius.png"}" alt="" width="184" height="184"></julius-face></div>
+            <p class="clip-mood"><i class="clip-waves"><i></i><i></i><i></i></i><span class="clip-labels">${moodLabels(clip)}</span></p>
             <p class="clip-views"><span>Inbox${waiting ? `<b>${waiting}</b>` : ""}</span><span class="clip-current">Chat</span></p>
           </div>
 ${rows.length ? `          <div class="clip-slip in-${first}">
@@ -154,7 +155,7 @@ ${rows.length ? `          <div class="clip-slip in-${first}">
           <span class="clip-cursor"><svg viewBox="0 0 24 24"><path d="M4 2v18l5-5 3.2 7 3-1.4L12 14h7z"/></svg></span>
         </div>
       </div>
-      <figcaption><span><span aria-hidden="true">✓</span> ${caption}</span><button type="button" class="quiet" data-clip-toggle aria-label="Pause this clip" hidden>Pause</button></figcaption>
+      <figcaption><span><span aria-hidden="true">✓</span> ${caption}</span><button type="button" class="quiet" data-motion-toggle="this clip" aria-label="Pause this clip" hidden>Pause</button></figcaption>
     </figure>`;
 }
 
@@ -168,6 +169,8 @@ export function createClips(
   return {
     delivery: {
       id: "delivery",
+      // The charge lands, then the look.
+      cues: [[0, "welcome"], [20, "surprised"], [27, "skeptical"], [46, "thinking"], [74, "neutral"]],
       opening: "A push notification opens the chat. The register shows the DoorDash charge beside dinner at home.",
       push: nudge(budget.length + renewals.length) + ".",
       slipTitle: "From the register",
@@ -181,6 +184,8 @@ export function createClips(
     },
     streaming: {
       id: "streaming",
+      // Netflix alone is fine. The total is not.
+      cues: [[0, "neutral"], [16, "surprised"], [23, "skeptical"], [46, "thinking"], [74, "neutral"]],
       opening: "The register lists a Netflix payment, then an HBO renewal, then what they cost together.",
       slipTitle: "From the register",
       rows: [
@@ -192,6 +197,8 @@ export function createClips(
     },
     reallocation: {
       id: "reallocation",
+      // The gas bar passes its plan at 12%. Covering it lets him relax.
+      cues: [[0, "neutral"], [12, "surprised"], [20, "concerned"], [46, "thinking"], [75, "neutral"]],
       opening: `The gas bar runs past its ${reallocation.over.plan} plan while ${reallocation.sources.map(({ name }) => name).join(" and ")} still have money.`,
       slipTitle: "November so far",
       settledTitle: `After you move ${reallocation.over.amount}`,
@@ -209,6 +216,8 @@ export function createClips(
     },
     goals: {
       id: "goals",
+      // The frown goes as the ticks add up.
+      cues: [[0, "skeptical"], [10, "neutral"], [20, "pleased"], [46, "welcome"], [60, "thinking"], [74, "pleased"]],
       opening: `All ${goals.count} categories are ticked off for November, and Julius changes from a skeptical look to a smile.`,
       slipTitle: "November, closed",
       rows: goals.rows.map(({ name, left }) => ({ label: name, amount: left, checked: true })),
@@ -218,6 +227,8 @@ export function createClips(
     },
     data: {
       id: "data",
+      // Gas over, then the balances, then the charges worth a second look.
+      cues: [[0, "welcome"], [8, "thinking"], [32, "concerned"], [48, "neutral"], [67, "skeptical"]],
       opening: `${demoName} asks in the chat.`,
       reply: data.question,
       answer: data.answer,

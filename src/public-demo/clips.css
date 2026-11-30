@@ -143,18 +143,18 @@
 @keyframes clip-in-74 { 0%, 74% { opacity: 0; translate: 0 .7em; } 76%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 
 /* Labels swap instantly. Two labels mid-fade smear. */
-.w-0-20, .w-0-46, .w-20-46, .w-20-100, .w-46-60, .w-60-74 { animation: var(--t) step-end infinite; }
+.w-0-20, .w-0-46, .w-20-46, .w-20-60, .w-46-60, .w-60-74 { animation: var(--t) step-end infinite; }
 .w-0-20, .w-46-60, .w-60-74 { opacity: 0; }
 .w-0-20 { animation-name: clip-w-0-20; }
 .w-0-46 { animation-name: clip-w-0-46; }
 .w-20-46 { animation-name: clip-w-20-46; }
-.w-20-100 { animation-name: clip-w-20-100; }
+.w-20-60 { animation-name: clip-w-20-60; }
 .w-46-60 { animation-name: clip-w-46-60; }
 .w-60-74 { animation-name: clip-w-60-74; }
 @keyframes clip-w-0-20 { 0% { opacity: 1; } 20%, 100% { opacity: 0; } }
 @keyframes clip-w-0-46 { 0% { opacity: 1; } 46% { opacity: 0; } 74%, 100% { opacity: 1; } }
 @keyframes clip-w-20-46 { 0% { opacity: 0; } 20% { opacity: 1; } 46% { opacity: 0; } 74%, 100% { opacity: 1; } }
-@keyframes clip-w-20-100 { 0% { opacity: 0; } 20%, 100% { opacity: 1; } }
+@keyframes clip-w-20-60 { 0% { opacity: 0; } 20% { opacity: 1; } 60% { opacity: 0; } 74%, 100% { opacity: 1; } }
 @keyframes clip-w-46-60 { 0% { opacity: 0; } 46% { opacity: 1; } 60%, 100% { opacity: 0; } }
 @keyframes clip-w-60-74 { 0% { opacity: 0; } 60% { opacity: 1; } 74%, 100% { opacity: 0; } }
 

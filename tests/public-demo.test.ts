@@ -62,7 +62,21 @@ test("public build emits only static sample assets even with live settings", asy
     expect(html).toContain("<strong>$122.02</strong>");
     expect(html.match(/expression="pleased"/g)).toHaveLength(1);
     expect(html.match(/data-clip /g)).toHaveLength(5);
-    expect(html.match(/data-clip-toggle/g)).toHaveLength(5);
+    expect(html.match(/data-motion-toggle/g)).toHaveLength(6);
+    // Every face is one the rig can make, in order, and a clip rests on its last one.
+    const rig = await readFile(new URL("../src/public-demo/brand/rig/rig-core.js", import.meta.url), "utf8");
+    const poses = [...rig.matchAll(/^  (\w+): \{$/gm)].map(([, name]) => name!);
+    const playlists = [...html.matchAll(/data-cues="([^"]+)"/g)].map(([, cues]) => cues!.split(",").map((cue) => cue.split(" ")));
+    expect(playlists).toHaveLength(9);
+    for (const cues of playlists) {
+      const times = cues.map(([at]) => Number(at));
+      expect(times).toEqual([...times].sort((left, right) => left - right));
+      expect(times[0]).toBe(0);
+    }
+    expect([...new Set(playlists.flat().map(([, expression]) => expression))].sort()).toEqual(poses.sort());
+    for (const [, cues, resting] of html.matchAll(/data-clip data-cues="([^"]+)"[\s\S]*?<julius-face expression="([a-z]+)"/g)) expect(cues!.endsWith(` ${resting}`)).toBe(true);
+    for (const line of ["HBO renews for $15.99", "Gas is over by $38.00", "On budget, $122.02 left"]) expect(html).toContain(`<span class="small-label">${line}</span>`);
+    expect(html.match(/class="quote-line"[^>]* data-current>/g)).toHaveLength(1);
     expect(html.match(/role="img" aria-label="[^"]+Julius: Wrote it down\./g)).toHaveLength(4);
     expect(html).toContain("Julius here. I've got 4 check-ins, and none of this gets cheaper sitting here.");
     expect(html).not.toMatch(/<(?:[a-z-]+)[^>]*\sstyle=/i);
