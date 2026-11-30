@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { demoName } from "./demo-person";
 import { decisionDetails, decisionProviders, type DecisionConfig } from "./decision";
 import type { OllamaConfig } from "./ollama";
 import type { TelegramConfig } from "./telegram";
@@ -13,6 +14,8 @@ interface CommonConfig {
   /** Absent on a Sprite without a YNAB connector. */
   catchUp?: CatchUpConfig;
   appPassword?: string;
+  /** Who Julius is talking to. Shown on the login page, so anyone who can open it sees the name. */
+  ownerName?: string;
   webPush?: WebPushConfig;
   telegram?: TelegramConfig;
   decision?: DecisionConfig;
@@ -108,12 +111,15 @@ export function readConfig(env: Env): Config {
     throw new Error("TIME_ZONE must be an IANA time zone.");
   }
   const appPassword = readAppPassword(env);
+  // The bundled register belongs to a fictional person. Anybody's own data does not.
+  const bundledDemo = mode === "local" && !livePlan && !env.REGISTER_PATH?.trim() && !env.BUDGET_PATH?.trim();
   const common = {
     port,
     statePath: resolve(env.STATE_DB ?? "state/inbox.sqlite"),
     today: () => asOf ?? calendar.format(new Date()),
     hour: () => asOf ? 12 : Number(clock.format(new Date())),
     appPassword,
+    ownerName: readOwnerName(env) ?? (bundledDemo ? demoName : undefined),
     telegram: readTelegramConfig(env, mode),
     decision: readDecisionConfig(env, mode),
     ollama: readOllamaConfig(env, mode),
@@ -171,6 +177,14 @@ function readAppPassword(env: Env): string | undefined {
 
 function isBase64Url(value: string): boolean {
   return /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+function readOwnerName(env: Env): string | undefined {
+  const name = env.OWNER_NAME?.trim();
+  if (!name) return;
+  // The name goes into a prompt, so it stays a name.
+  if (!/^\p{L}[\p{L}\p{M}'’. -]{0,39}$/u.test(name)) throw new Error("OWNER_NAME must be a name of up to 40 letters.");
+  return name;
 }
 
 function readWebPushConfig(env: Env, defaultSubject: string): WebPushConfig | undefined {

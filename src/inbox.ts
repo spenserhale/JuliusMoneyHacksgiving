@@ -57,7 +57,14 @@ export interface CardNote {
   categories: string[];
   /** Probability of the first category when the decision model is confident. */
   confidence: number | null;
+  /** The one category Julius puts forward. Absent when nothing clearly fits. */
+  suggested?: string;
+  /** True once a decision model has ranked `categories`. */
+  ranked?: boolean;
 }
+
+/** Check-ins that ask for a category. */
+export const needsCategory: ReadonlySet<Card["kind"]> = new Set<Card["kind"]>(["uncategorized", "stale"]);
 
 export type BudgetReply =
   | { action: "acknowledge" }

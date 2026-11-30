@@ -1,35 +1,29 @@
-import type { budgetCheckIns, BudgetSnapshot } from "@julius-money/core";
-import { escapeHtml } from "../page";
-import { storyRoutes } from "./story-routes";
-
-type Renewal = { key: string; text: string };
-type BudgetPrompt = ReturnType<typeof budgetCheckIns>[number];
-type Categories = BudgetSnapshot["categories"];
+import { demoName } from "../demo-person";
+import { createClips, renderClip, type Clip } from "./clips";
+import type { createSavingsDemo } from "./scenarios";
+import { storyRoutes, type StoryId } from "./story-routes";
 
 interface Story {
-  id: string;
+  id: StoryId;
   scenario: string;
   number: string;
   label: string;
   title: string;
   explanation: string;
-  merchant: string;
-  receipt: string;
-  receiptNote: string;
-  prompt: string;
-  reply: string;
   outcomeLabel: string;
   outcome: string;
   outcomeNote: string;
+  /** Closing line under the clip. */
+  caption?: string;
 }
 
-function storyPath(id: string): string {
+function storyPath(id: StoryId): string {
   const route = storyRoutes.find((item) => item.id === id);
   if (!route) throw new Error(`No use-case page for ${id}.`);
   return route.path;
 }
 
-function renderStory(story: Story): string {
+function renderStory(story: Story, clip: Clip, waiting: number): string {
   return `<section class="story wrap" id="${story.id}" data-story data-scenario="${story.scenario}" aria-labelledby="${story.id}-title">
     <div class="story-copy">
       <p class="story-number"><span>${story.number}</span> ${story.label}</p>
@@ -42,72 +36,55 @@ function renderStory(story: Story): string {
         <p>${story.outcomeNote}</p>
       </div>
     </div>
-    <div class="app-scene" aria-label="${story.merchant} example conversation">
-      <div class="scene-topbar">
-        <div class="scene-avatar" aria-hidden="true"><img src="/julius.png" alt="" width="48" height="48" loading="lazy"></div>
-        <div><strong>Julius</strong><span>Your money has company.</span></div>
-        <span class="scene-example">Example</span>
-      </div>
-      <div class="scene-body">
-        <div class="purchase-receipt">
-          <span class="small-label">${story.receiptNote}</span>
-          <div><strong>${story.merchant}</strong><b>${story.receipt}</b></div>
-        </div>
-        <div class="message message-julius">
-          <span class="message-author">Julius</span>
-          <p>${escapeHtml(story.prompt)}</p>
-        </div>
-        <div class="message message-person">
-          <span class="message-author">You</span>
-          <p>${story.reply}</p>
-        </div>
-        <p class="scene-caption"><span aria-hidden="true">✓</span> You make the call. Julius asks before it slips by.</p>
-      </div>
-    </div>
+    ${renderClip(clip, story.caption ?? `${demoName} makes the call. Julius asks before it slips by.`, clip.pleased ? 0 : waiting)}
   </section>`;
 }
 
-export function renderPublicDemo(
-  sampleDate: string,
-  renewals: Renewal[],
-  budget: BudgetPrompt[],
-  _categories: Categories,
-): string {
+export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): string {
+  const { sampleDate, delivery, subscriptions, reallocation, goals, data } = demo;
+  const clips = createClips(demo);
   const canonical = "https://hacksgiving.julius.money/";
   const repository = "https://github.com/spenserhale/JuliusMoneyHacksgiving";
-  const description = "Meet Julius Money: a stern, practical voice for keeping more of your money. See delivery, coffee, and subscription check-ins, then try the demo.";
+  const description = "Meet Julius Money: a stern, practical voice for keeping more of your money. See delivery, subscription, and over-budget check-ins, the month that gets a smile out of him, and charts in the chat.";
   const date = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" })
     .format(new Date(`${sampleDate}T00:00:00Z`));
   const stories: Story[] = [
     {
       id: "delivery", scenario: "doordash", number: "01", label: "The delivery order",
       title: "Dinner has a cheaper address.",
-      explanation: "A delivery charge is easy to forget once dinner arrives. Julius puts a home-cooked alternative beside it, so the next order becomes a choice.",
-      merchant: "DoorDash", receipt: "$22.00", receiptNote: "Purchase spotted",
-      prompt: budget.find(({ text }) => text.includes("DoorDash"))?.text ?? "",
-      reply: "All right. I’m cooking next time.",
-      outcomeLabel: "Potentially kept next time", outcome: "$16.00",
-      outcomeNote: "A $6.00 chicken, rice, and green bean dinner in this example.",
+      explanation: `A delivery charge is easy to forget once dinner arrives. Julius puts a home-cooked alternative beside it, so ${demoName}’s next order becomes a choice.`,
+      outcomeLabel: "Potentially kept next time", outcome: delivery.kept,
+      outcomeNote: `A ${delivery.home} chicken, rice, and green bean dinner in this example.`,
     },
     {
-      id: "coffee", scenario: "starbucks", number: "02", label: "The coffee run",
-      title: "The coffee maker has a job.",
-      explanation: "Julius notices the small charges, too. He prices the coffee you could make at home, then lets you decide whether the trip was worth it.",
-      merchant: "Starbucks", receipt: "$6.75", receiptNote: "Purchase spotted",
-      prompt: budget.find(({ text }) => text.includes("Starbucks"))?.text ?? "",
-      reply: "Tomorrow’s cup comes from home.",
-      outcomeLabel: "Potentially kept per cup", outcome: "$6.15",
-      outcomeNote: "Coffee and milk for a $0.60 home latte in this example.",
-    },
-    {
-      id: "streaming", scenario: "streaming", number: "03", label: "Another streaming bill",
+      id: "streaming", scenario: "streaming", number: "02", label: "Another streaming bill",
       title: "Two subscriptions. One question.",
-      explanation: "A renewal doesn’t arrive alone. Julius sees the Netflix payment already in the register and asks what the next HBO charge is buying you.",
-      merchant: "HBO", receipt: "$15.99", receiptNote: "Upcoming renewal",
-      prompt: renewals.find(({ text }) => text.includes("HBO"))?.text ?? "",
-      reply: "I’m watching a series. Keep it this month.",
-      outcomeLabel: "Combined monthly cost", outcome: "$31.48",
-      outcomeNote: "HBO plus the $15.49 already paid to Netflix. Your reason matters.",
+      explanation: `A renewal doesn’t arrive alone. Julius sees the Netflix payment already in the register and asks ${demoName} what the next HBO charge is buying.`,
+      outcomeLabel: "Combined monthly cost", outcome: subscriptions.total,
+      outcomeNote: `HBO plus the ${subscriptions.rows[0]!.amount} already paid to Netflix. ${demoName} gives a reason, and Julius takes it.`,
+    },
+    {
+      id: "reallocation", scenario: "reallocation", number: "03", label: "The category that ran over",
+      title: "Gas ran over. Something else gives.",
+      explanation: `The car took ${reallocation.over.spent} of a ${reallocation.over.plan} gas budget. That money comes from somewhere. Julius looks for spending that can wait, shows what is left there, and asks ${demoName} to pick.`,
+      outcomeLabel: `${reallocation.chosen.name} after covering gas`, outcome: reallocation.chosen.remaining,
+      outcomeNote: `Gas is covered, and the month’s total plan stays the same. Julius cannot move the ${reallocation.over.amount}. ${demoName} does.`,
+    },
+    {
+      id: "goals", scenario: "goals", number: "04", label: "The month that held",
+      title: "On budget. He noticed that, too.",
+      explanation: `Gas got covered, HBO renewed, and nothing finished below zero. Julius drops the frown, counts what is left, and asks ${demoName} where it goes next.`,
+      outcomeLabel: `Left at the end of ${goals.month}`, outcome: goals.total,
+      outcomeNote: `All ${goals.count} categories at zero or better, after the choices above and the HBO renewal. Assumes nothing else was bought.`,
+      caption: `${demoName} kept it. That’s the face for it.`,
+    },
+    {
+      id: "data", scenario: "data", number: "05", label: "The numbers, drawn",
+      title: "Ask for the numbers. See them.",
+      explanation: `${demoName} asks what is left. Julius answers with a table, a chart, and the charges worth a second look, all from the register he already reads.`,
+      outcomeLabel: `${data.over.name}, over budget`, outcome: data.over.amount,
+      outcomeNote: "The one copper bar. Everything in green still has money in it.",
+      caption: "He copies the amounts. He does not do math on them.",
     },
   ];
 
@@ -126,6 +103,7 @@ export function renderPublicDemo(
   <link rel="canonical" href="${canonical}">
   <link rel="icon" href="/favicon.png" type="image/png">
   <link rel="stylesheet" href="/demo.css">
+  <link rel="stylesheet" href="/clips.css">
   <script src="/landing.js" type="module"></script>
 </head>
 <body class="submission">
@@ -133,7 +111,7 @@ export function renderPublicDemo(
   <header class="masthead landing-masthead">
     <nav class="wrap" aria-label="Main navigation">
       <a class="brand" href="/" aria-label="Julius Money home"><img src="/julius.png" width="38" height="38" alt="">Julius Money</a>
-      <div class="nav-links"><a href="#how-it-works">How it works</a><a href="#try-it">Try Julius <span aria-hidden="true">↗</span></a></div>
+      <div class="nav-links"><a href="#how-it-works">How it works</a><a href="https://docs.julius.money/">Docs</a><a href="#try-it">Try Julius <span aria-hidden="true">↗</span></a></div>
     </nav>
   </header>
   <main id="main">
@@ -152,24 +130,26 @@ export function renderPublicDemo(
     </header>
     <div class="story-rail">
       <nav class="wrap" aria-label="Example scenarios">
-        <span class="rail-label">A day with Julius</span>
+        <span class="rail-label">${demoName}’s month with Julius</span>
         <a href="#delivery" data-story-link="delivery"><span>01</span> Delivery</a>
-        <a href="#coffee" data-story-link="coffee"><span>02</span> Coffee</a>
-        <a href="#streaming" data-story-link="streaming"><span>03</span> Streaming</a>
+        <a href="#streaming" data-story-link="streaming"><span>02</span> Subscriptions</a>
+        <a href="#reallocation" data-story-link="reallocation"><span>03</span> Over budget</a>
+        <a href="#goals" data-story-link="goals"><span>04</span> Goals met</a>
+        <a href="#data" data-story-link="data"><span>05</span> View data</a>
       </nav>
     </div>
-    <div class="stories">${stories.map(renderStory).join("")}</div>
+    <div class="stories">${stories.map((story) => renderStory(story, clips[story.id], demo.budget.length + demo.renewals.length)).join("")}</div>
     <div class="example-disclosure wrap">
-      <p>Scripted conversations for a fictional household · <time datetime="${sampleDate}">${date}</time></p>
-      <p>Fictional USD prices. Home costs are sample ingredient estimates per serving, excluding equipment and time.</p>
+      <p>Illustrated clips of the chat with scripted conversations for ${demoName}, a fictional person · <time datetime="${sampleDate}">${date}</time></p>
+      <p>Fictional USD prices and budget amounts. The dinner cost is a sample ingredient estimate per serving, excluding equipment and time.</p>
     </div>
     <section class="how-section" id="how-it-works" aria-labelledby="how-title">
       <div class="wrap">
         <div class="how-intro"><p class="kicker">The app behind the attitude</p><h2 id="how-title">He reads. He asks.<br>You decide.</h2><p>Julius checks the register, catches spending that needs a second look, and starts a conversation. Your money still answers to you.</p></div>
         <ol class="how-steps">
           <li><span class="step-marker">01</span><h3>The register is in Box.</h3><p>Purchases, categories, and renewal notices give Julius the facts to work from.</p><span class="technology">Box</span></li>
-          <li><span class="step-marker">02</span><h3>He shows up to check.</h3><p>A scheduled wake on a Sprite checks what’s new and what’s coming due.</p><span class="technology">Fly.io Sprites</span></li>
-          <li><span class="step-marker">03</span><h3>You hear from Julius.</h3><p>Ollama gives the check-in its voice. Answer on Telegram or try the web demo below.</p><span class="technology">Ollama + Telegram</span></li>
+          <li><span class="step-marker">02</span><h3>He shows up to check.</h3><p>A scheduled wake on a Sprite checks what’s new and what’s coming due. TypeSafe suggests a category from your own budget’s list, and you approve it.</p><span class="technology">Fly.io Sprites + TypeSafe</span></li>
+          <li><span class="step-marker">03</span><h3>You hear from Julius.</h3><p>A push notification says something is waiting. Ask about it in the web chat, where Ollama gives him his voice.</p><span class="technology">Web Push + Ollama</span></li>
         </ol>
       </div>
     </section>
@@ -182,7 +162,7 @@ export function renderPublicDemo(
           <article class="try-option hosted-option">
             <p class="small-label">No setup needed</p>
             <h3>Try in your browser.</h3>
-            <p>Review the demo household’s spending and try a renewal or budget check-in. Your choices stay in this browser.</p>
+            <p>Sign in as ${demoName}, review the spending, and try a renewal or budget check-in. Your choices stay in this browser.</p>
             <a class="button-link" href="/web">Try the web demo <span aria-hidden="true">↗</span></a>
             <span class="option-footnote">Runs on the hosted demo account.</span>
           </article>

@@ -1,10 +1,10 @@
 # Julius Money for Hacksgiving
 
-Julius reads a register from Box on a Fly.io Sprite. He asks if an upcoming subscription is still worth it, checks in on recent and uncategorized purchases, and flags spending that needs a budget readjustment. He does it on Telegram, where the owner can press a button, reply with a reason, or ask a question. A decision model picks the category for an uncategorized purchase: TypeSafe AI's Jev, Clef on Ollama Cloud, or an open model on your computer. Ollama writes the sentence Julius speaks. Without Telegram, the same check-ins live in a private web inbox.
+Julius reads a register from Box on a Fly.io Sprite. He asks if an upcoming subscription is still worth it, checks in on recent and uncategorized purchases, and flags spending that needs a budget readjustment. A push notification says something is waiting. The owner answers in a private web inbox and asks questions in a web chat, where Ollama gives Julius his voice. For a charge with no category, a decision model suggests one from the budget's own list: TypeSafe AI's Jev, Clef on Ollama Cloud, or an open model on your computer. The owner approves it, picks another, or talks it over.
 
 ## Public Hacksgiving demo site
 
-[hacksgiving.julius.money](https://hacksgiving.julius.money/) is the submission address. The main page is a scrolling explainer for judges: a DoorDash order, a Starbucks latte, and an HBO renewal alongside Netflix. Each scene shows the charge, Julius's response, and an illustrative user reply, and links to a page that walks through the connectors for that charge: `/stories/delivery`, `/stories/coffee`, and `/stories/streaming`. Those pages quote the check-in the register produces and say which connectors stay quiet. Its [fictional savings scenarios](src/public-demo/scenarios.ts), dated November 25, 2026, use the same vendored SDK selection rules as the inbox, with curated dialogue. All example prices are fictional USD amounts. Home costs are sample ingredient estimates per serving, excluding equipment and time.
+[hacksgiving.julius.money](https://hacksgiving.julius.money/) is the submission address. The main page is a scrolling explainer for judges: a DoorDash order against a home-cooked dinner, an HBO renewal alongside Netflix, a gas overage that has to come out of another category, a month that finishes on budget, and a chat answer with charts. Each scene shows the charge or overage, Julius's response, and an illustrative user reply, and links to a page that walks through the connectors behind it: `/stories/delivery`, `/stories/streaming`, `/stories/reallocation`, `/stories/goals`, and `/stories/data`. Those pages quote the check-in the register produces and say which connectors stay quiet. Its [fictional savings scenarios](src/public-demo/scenarios.ts), dated November 25, 2026, use the same vendored SDK selection rules as the inbox, with curated dialogue. All example prices are fictional USD amounts. The dinner cost is a sample ingredient estimate per serving, excluding equipment and time. The categories that can cover the gas overage are the sample household's choice.
 
 The final calls to action link to `/web` for a hands-on demo and [the repository](https://github.com/spenserhale/JuliusMoneyHacksgiving) for installation and setup. To run both pages locally with Bun:
 
@@ -96,11 +96,11 @@ The build writes to `dist/public-demo/`. It includes only the static explanation
 python3 -m http.server 8081 --bind 127.0.0.1 --directory dist/public-demo
 ```
 
-Open <http://127.0.0.1:8081/>. The explanation runs without app configuration, a database, or provider access. To follow its hosted-demo call to action, use the public service above. The private inbox and Telegram workflow below remain separate. [Julius Money](https://julius.money/) · [Documentation](https://docs.julius.money/)
+Open <http://127.0.0.1:8081/>. The explanation runs without app configuration, a database, or provider access. To follow its hosted-demo call to action, use the public service above. The private inbox below remains separate. [Julius Money](https://julius.money/) · [Documentation](https://docs.julius.money/)
 
 ## Animated face in the public demo
 
-The public hero uses the skeptical SVG rig with occasional blinks. In `/web`, the face is centered above the conversation and changes to thinking only after a valid question is submitted. The new success or error page returns it to skeptical; restoring a page from browser history clears its pending state. Reduced-motion settings disable the movement while retaining the expression changes.
+The public hero uses the skeptical SVG rig with occasional blinks. Each homepage story has a looping clip of the chat, built from HTML and the CSS keyframes in [clips.css](src/public-demo/clips.css), after [CSS feature clips](https://stepshots.com/css-feature-clips). The clips copy the look of `/chat`, run on one 14-second timeline (18 seconds for the chart clip, which uses the chat's own renderer), rest while off screen, and have a Pause button. With reduced motion they hold the last frame. [landing.ts](src/public-demo/landing.ts) poses the face on the cues in [clips.ts](src/public-demo/clips.ts). They are scripted illustrations: the chat does not open with a check-in, and no budget result changes his face. In `/web`, the face is centered above the conversation and changes to thinking only after a valid question is submitted. The new success or error page returns it to skeptical; restoring a page from browser history clears its pending state. Reduced-motion settings disable the movement while retaining the expression changes.
 
 The rig is bundled into the existing browser modules and uses an external `face.css` to preserve the strict content security policy. The approved PNG remains a fallback if JavaScript is unavailable. Runtime sources are vendored under `src/public-demo/brand/rig/`, so a standalone checkout builds without the shared branding folder.
 
@@ -113,10 +113,10 @@ bun install --frozen-lockfile
 bun run demo
 ```
 
-The demo starts the inbox in local mode, sends the request a scheduler would send, prints the simulated notification, and keeps running until you press Ctrl-C. It reads the fictional register and uses November 25, 2026 as today. It always runs locally, even if `APP_MODE` is set. Once `.env` sets Telegram, the cards go there.
+The demo starts the inbox in local mode, sends the request a scheduler would send, prints the simulated notification, and keeps running until you press Ctrl-C. It reads the fictional register and uses November 25, 2026 as today. It always runs locally, even if `APP_MODE` is set.
 
 1. On a fresh database, the terminal reports five new cards. Open the inbox URL it prints, normally <http://127.0.0.1:8080>. If port 8080 is busy, the demo uses the next open port through 8089. Set `PORT` to choose one.
-2. Keep Movie Club, suggest **Books** for Juniper Books, or acknowledge a budget card. Groceries is **USD 23.45** over budget. Julius shows the latest Groceries purchase and asks how you want to cover the difference.
+2. Keep Movie Club, approve **Books** for Juniper Books, or acknowledge a budget card. Groceries is **USD 23.45** over budget. Julius shows the latest Groceries purchase and asks how you want to cover the difference.
 3. Stop the demo and run it again. It finds nothing new, and the renewal and budget answers are still saved. Set `STATE_DB` to a fresh file for another first-run demo.
 
 To run the two steps separately, start the inbox with `APP_MODE=local bun run start`. In another terminal, send the wake request to the URL it prints. The local loopback demo uses this fixed token. If port 8080 is busy, `start` uses the next open port through 8089. Set `PORT` to choose one.
@@ -134,7 +134,7 @@ Budget cards use the current snapshot month. Recent purchases prompt for up to t
 
 Use `REGISTER_PATH=/path/to/accounts.json` with any local command to read another register. Set `AS_OF=YYYY-MM-DD` to test a different day. See the [register format](docs/box.md).
 
-## Set up Telegram, decisions, and Ollama
+## Set up decisions and Ollama
 
 ```sh
 bun run demo:setup
@@ -142,7 +142,7 @@ bun run demo:setup
 
 Setup opens a page in your browser. Paste each key there. The page keeps what you paste in the browser, then gives you one command to paste into a second terminal in this folder. That command saves the keys and finishes setup. When you host Julius on a Fly.io Sprite, it also creates the Ollama Cloud and TypeSafe connectors. The terminal interview remains: `bun run demo:setup local` or `bun run demo:setup sprite`.
 
-After a local setup, run `STATE_DB=state/telegram-demo.sqlite bun run demo`. A fresh database matters because cards that already exist are not sent again. `/inbox` sends the open ones.
+After a local setup, run `bun run demo`.
 
 ### Set up with an AI agent
 
@@ -154,40 +154,39 @@ Tell me everything you need from me in one message.
 Never ask me to paste a token or key into this chat. Ask me before you add an approval flag.
 ```
 
-Agents use `--json`, which never prompts. It exits 2 with a `needs` list when a person has to do something, such as create a bot or approve a public URL. Progress is saved between runs.
+Agents use `--json`, which never prompts. It exits 2 with a `needs` list when a person has to do something, such as create a key or approve a public URL. Progress is saved between runs.
 
 ### What each provider does
 
 | Provider | Job | On this computer | On a Sprite |
 | --- | --- | --- | --- |
-| Telegram | Sends check-ins, records answers, takes questions | Bot token in `.env`, long polling | Custom API connector, webhook |
-| TypeSafe AI or Ollama | Decides: picks a category and rejects a generated line that invents a fact | API key in `.env`, or an open model in local Ollama | TypeSafeAI or Ollama Cloud connector |
-| Ollama | Speaks: writes one sentence and short chat answers | Local Ollama, or Ollama Cloud with `OLLAMA_MODE=cloud` | Ollama Cloud connector |
+| Web Push | Says how many check-ins are waiting, and opens the chat | `WEB_PUSH_ENABLED=true` | `WEB_PUSH_ENABLED=true` with App Login |
+| TypeSafe AI or Ollama | Decides: suggests a category for a charge that has none | API key in `.env`, or an open model in local Ollama | TypeSafeAI or Ollama Cloud connector |
+| Ollama | Answers in the web chat | Local Ollama, or Ollama Cloud with `OLLAMA_MODE=cloud` | Ollama Cloud connector |
 | Box | Holds the register | The bundled fixture | Box connector |
 | Pinecone | Remembers payees and finds similar purchases | Off. The budget adapter compares payees. Nothing is sent | Optional. `PINECONE=on` and a connector |
 
-Julius needs none of them to be up. If the decision model fails, he lists the categories without a suggestion. If it answers but neither probability clears 70%, the speaking model may name one category and show no percentage. If Ollama fails or breaks a rule, he uses his template.
+Julius needs none of them to be up. If the decision model fails, he lists the categories without a suggestion. If it answers but neither probability clears 70%, the speaking model may name one category and show no percentage. If Ollama fails or breaks a rule on a check-in, he uses his template. In the web chat, a failure says what went wrong and links to the [steps that fix it](https://docs.julius.money/operate/fix-chat/).
 
-**A decision model decides.** An uncategorized purchase sends it the check-in text and your category names. A companion question asks whether any category fits. Julius marks a suggestion only when both probabilities are above 70%. Below that, the speaking model may put one listed category first, with no percentage, and a written reply can file that name. You can always press a different category. Jev on TypeSafe is the recommended decision model. Clef on Ollama Cloud is the alternative.
+**A decision model decides.** After each wake, every open charge without a category sends it the check-in text and the category names your budget adapter lists: YNAB, a Box budget file, or the register. Hidden and card payment categories are left out. The inbox shows its answer under **Categories to approve**, with **Approve**, a list of the other categories, and **Chat about this**. In that chat, what you say about the charge goes to the decision model too, and Julius offers the category it points to. Nothing is written down until you approve it, and approving saves it in the inbox. It does not change YNAB or Box. A companion question asks whether any category fits. Julius marks a suggestion only when both probabilities are above 70%. Below that, the speaking model may put one listed category first, with no percentage, and a written reply can file that name. You can always press a different category. Jev on TypeSafe is the recommended decision model. Clef on Ollama Cloud is the alternative.
 
 When the same month already has a categorized purchase with a similar payee, Julius lists the nearest ones under the check-in. `CHEVRON 0203841` can sit next to `CHEVRON 0099122` even though the store numbers differ. The budget file and YNAB adapters scan that month and return the matches. Those lines are part of the check-in the decision model already reads. They do not file the category, and nothing is written back to YNAB or Box. Pinecone is off unless a Sprite sets `PINECONE=on` and a connector id. Then Julius stores those payees in Pinecone and searches by meaning, so a different brand in the same kind of shop can surface too. If Pinecone is off, errors, or returns nothing, the adapter's matches stay.
 
-**Ollama speaks.** The receipt and the question stay in code, so the amount, payee, date, and category are exact. Ollama writes only the sentence between them. Code rejects a sentence with a number, an amount, a person, or a question. When a decision model is set, it also has to find that the sentence invents nothing. A chat answer can use only numbers that appear in the budget.
+**Ollama speaks.** The receipt and the question stay in code, so the amount, payee, date, and category are exact. The web inbox shows them as written. The Telegram adapter lets Ollama write the sentence between them. Code rejects a sentence with a number, an amount, a person, or a question. When a decision model is set, it also has to find that the sentence invents nothing. A Telegram or judge-demo answer can use only numbers that appear in the budget. The web chat shows the model's answer and adds a note when it names an amount the budget does not state. The decision model does not check web chat answers.
 
-**What leaves this computer.** A hosted decision model, from TypeSafe or Ollama Cloud, receives check-in text, category names, written replies to category cards, and generated lines with the text they came from. For a question, that text is up to 30 purchases and 50 categories. Ollama Cloud receives the same when it speaks. A local decision model and a local voice keep their part on this computer. Each is chosen separately, and a local choice refuses a `:cloud` model. Payee names, dates, amounts, currencies, category names, and transaction IDs from that month's budget are upserted to Pinecone only when a Sprite has `PINECONE=on` and `PINECONE_CONNECTION_ID`. Leaving `PINECONE` unset, or setting it to `off`, sends nothing and still fills the check-in from the budget adapter. Telegram receives what Julius sends and what you write.
+**What leaves this computer.** A hosted decision model, from TypeSafe or Ollama Cloud, receives check-in text, category names, written replies to category cards, and generated lines with the text they came from. For a question, that text is up to 30 purchases and 50 categories. Ollama Cloud receives the same when it speaks. A local decision model and a local voice keep their part on this computer. Each is chosen separately, and a local choice refuses a `:cloud` model. Payee names, dates, amounts, currencies, category names, and transaction IDs from that month's budget are upserted to Pinecone only when a Sprite has `PINECONE=on` and `PINECONE_CONNECTION_ID`. Leaving `PINECONE` unset, or setting it to `off`, sends nothing and still fills the check-in from the budget adapter. A push notification carries the number of check-ins through the browser's push service, encrypted. The Telegram adapter, when configured, sends Telegram what Julius sends and what you write.
 
 | Setting | Use |
 | --- | --- |
-| `TELEGRAM_BOT_TOKEN` | Local bot token. Use a different bot from the Sprite, since a bot cannot poll while it has a webhook. |
-| `TELEGRAM_CHAT_ID` | Your private chat. Julius ignores everyone else. |
+| `OWNER_NAME` | Your first name. Julius greets you by it on the login page, inbox, and chat. The bundled demo register uses Chris, a fictional person. The login page shows the name before sign-in, so leave it unset on a public URL if that matters to you. |
+| `WEB_PUSH_ENABLED` | `true` to offer push alerts in the app. [App Login and Web Push](#public-sprite-with-app-login-and-pwa-web-push) |
 | `DECISION_PROVIDER`, `DECISION_MODEL` | Who decides: `typesafe` (recommended), `ollama-cloud`, `ollama-local`, or `off` until chosen. The model defaults to `jev-latest`, `clef`, or `nimble`. |
 | `OLLAMA_MODE`, `OLLAMA_MODEL` | Who speaks: `local` (default on this computer) or `cloud`. A new cloud setup uses `mimo-v2.6-flash`. Nothing is generated without a model. With Ollama Cloud, the brain button in the web chat can send a question to a stronger model: Good is `OLLAMA_MODEL`, Better is `deepseek-v4.1-flash`, and Best is `kimi-k3.1-pro`, both at max thinking. |
 | `TYPESAFE_API_KEY`, `OLLAMA_API_KEY`, `OLLAMA_URL` | Keys for hosted models on a local run, and a local Ollama port other than 11434. A stored key sends nothing until a provider is chosen. |
-| `TELEGRAM_GATEWAY_URL`, `TYPESAFE_GATEWAY_URL`, `OLLAMA_GATEWAY_URL` | Connector gateway URLs on a Sprite. |
+| `TYPESAFE_GATEWAY_URL`, `OLLAMA_GATEWAY_URL` | Connector gateway URLs on a Sprite. |
 | `PINECONE`, `PINECONE_CONNECTION_ID`, `PINECONE_INDEX` | Sprite only, and off by default. Set `PINECONE=on` with the connector ID to search Pinecone. The index defaults to `julius-hacksgiving`. `PINECONE_CLOUD` and `PINECONE_REGION` default to `aws` and `us-east-1` when Julius has to create that index. `PINECONE=off`, or no connector ID, keeps the budget adapter's matches. |
-| `TELEGRAM_WEBHOOK_SECRET` | 32 or more URL-safe characters that Telegram sends with each update. |
 
-`bun run doctor` makes real requests to each configured provider. It sends no Telegram message.
+`bun run doctor` makes real requests to each configured provider. It sends no message.
 
 ### Swap the decision model
 
@@ -223,11 +222,23 @@ A charge with no clear category counts as right when Julius suggests nothing. Th
 
 A budget with more categories than a local model accepts (24) takes two requests. The first keeps the strongest of each group. Every category can still be picked.
 
-### Telegram on a Sprite
+<details>
+<summary>Telegram adapter (off for the hackathon)</summary>
+
+The adapter stays in the code for later. Julius uses it only when its settings are present, and then it replaces Web Push. Local setup pairs it only when `.env` already has a bot token. Sprite setup never uses it, and turns off a pairing saved by an earlier setup. For the web inbox on a Sprite, use [App Login and Web Push](#public-sprite-with-app-login-and-pwa-web-push) instead.
+
+| Setting | Use |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Local bot token. Use a different bot from the Sprite, since a bot cannot poll while it has a webhook. |
+| `TELEGRAM_CHAT_ID` | Your private chat. Julius ignores everyone else. |
+| `TELEGRAM_GATEWAY_URL` | Connector gateway URL on a Sprite. |
+| `TELEGRAM_WEBHOOK_SECRET` | 32 or more URL-safe characters that Telegram sends with each update. |
 
 A message or a scheduled wake starts the Sprite, so Julius answers without running all day. Telegram cannot sign in to Fly.io, so its webhook needs a public Sprite URL. Setup asks before it makes the URL public, confirms the inbox is closed, and makes the URL private again if it is not. With Telegram set, only `/telegram` and `/wake` answer. Each requires its own secret, and Julius acts only on messages from the paired owner in a private chat. The bot token stays in the connector.
 
 Telegram resends an update until Julius accepts it. Julius records each one, so a resent update changes nothing. After a failed delivery, the next wake resumes at the first card that did not arrive. [Fly.io Custom API connector](https://fly.io/sprites/ecosystem/#use-sprites-with-custom-api) · [Telegram webhooks](https://core.telegram.org/bots/api#setwebhook) · [TypeSafe companion questions](https://docs.typesafe.ai/patterns/companion-noul) · [Ollama chat API](https://docs.ollama.com/api/chat)
+
+</details>
 
 ## Chat with Julius
 
@@ -242,7 +253,7 @@ Chat reads the edition's configured register and gives the selected provider a l
 
 ## Private Sprite demo
 
-The native Sprite partner demo runs the owner's Box workflow. These steps host the web inbox on a separate private Sprite. For Telegram, run `bun run demo:setup sprite --sprite "$SPRITE_NAME"` with the owner's chosen Sprite name. The setup command's legacy default is `julius-demo`. The production `julius-hacksgiving` Sprite is dedicated to judge chat, and `julius-personal` belongs to the Personal edition.
+The native Sprite partner demo runs the owner's Box workflow. These steps host the web inbox on a separate private Sprite. The setup command's legacy default Sprite is `julius-demo`. The production `julius-hacksgiving` Sprite is dedicated to judge chat, and `julius-personal` belongs to the Personal edition.
 
 Use a single-owner Sprites organization and a dedicated Sprite for the demo. Upload [the fictional register](fixtures/accounts.json) to a fictional Box account. Add Box in the Sprites Connectors dashboard, grant your demo Sprite access, and copy the connector ID and the numeric Box file ID. [Box setup](docs/box.md) · [Fly.io Box connector](https://fly.io/sprites/ecosystem/#use-sprites-with-box)
 
@@ -286,7 +297,9 @@ Open the HTTPS Sprite URL in a browser signed into Fly.io as the organization ad
 
 ### Public Sprite with App Login and PWA Web Push
 
-To use the web inbox and `/chat` on a **public** Sprite URL (without needing Fly sign-in on your phone or a Telegram bot), enable App Login and Web Push in `.env.sprite`:
+`bun run demo:setup sprite` sets this up: it makes an app password, saves it in `.env.sprite` as `APP_PASSWORD`, turns on Web Push, and makes the URL public only after you approve it. It makes the URL private again if the address does not ask for the password. To do it by hand:
+
+To use the web inbox and `/chat` on a **public** Sprite URL (without needing Fly sign-in on your phone), enable App Login and Web Push in `.env.sprite`:
 
 ```sh
 sprite config update -s "$SPRITE_NAME" --url-auth public
@@ -335,7 +348,7 @@ Julius saves each new batch of renewal and budget cards and its notification in 
 
 A wake that attempts delivery reports `reachout: "sent"`, `"simulated"` in local mode, or `"failed"` if any attempt failed. Failed batches retry on later wakes, up to three attempts total. A two-minute SQLite claim prevents overlapping wakes from sending the same batch at once and lets a later wake recover interrupted attempts. The wake response includes `reachoutExhausted` when the configured destination has batches that ran out of attempts. Their cards remain in the inbox.
 
-Slack does not document a delivery idempotency guarantee for `chat.postMessage`. The retry can send a duplicate if Slack accepted the message before a timeout or before Julius recorded the result. Use Slack or Telegram, not both. Leave both Slack variables unset for inbox-only delivery. New cards created without a configured destination receive no notification, and pending batches are scoped to their original destination. Local mode simulates delivery. [Fly.io Slack connector](https://fly.io/sprites/ecosystem/#use-sprites-with-slack-bot) · [Slack chat.postMessage](https://docs.slack.dev/reference/methods/chat.postMessage/)
+Slack does not document a delivery idempotency guarantee for `chat.postMessage`. The retry can send a duplicate if Slack accepted the message before a timeout or before Julius recorded the result. Leave both Slack variables unset for inbox-only delivery. New cards created without a configured destination receive no notification, and pending batches are scoped to their original destination. Local mode simulates delivery. [Fly.io Slack connector](https://fly.io/sprites/ecosystem/#use-sprites-with-slack-bot) · [Slack chat.postMessage](https://docs.slack.dev/reference/methods/chat.postMessage/)
 
 ## Catch up on YNAB
 

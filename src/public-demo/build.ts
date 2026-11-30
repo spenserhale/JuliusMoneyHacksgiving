@@ -8,7 +8,7 @@ import { renderStoryPages } from "./stories";
 const destination = fileURLToPath(new URL("../../dist/public-demo", import.meta.url));
 
 export async function buildPublicDemo(output = destination): Promise<void> {
-  const { sampleDate, renewals, budget, categories } = createSavingsDemo();
+  const demo = createSavingsDemo();
   const script = await Bun.build({
     entrypoints: ["demo.ts", "landing.ts"].map((file) => fileURLToPath(new URL(file, import.meta.url))),
     target: "browser",
@@ -18,13 +18,15 @@ export async function buildPublicDemo(output = destination): Promise<void> {
   const scripts = Object.fromEntries(script.outputs.map((output) => [basename(output.path), output]));
 
   const files = {
-    "index.html": renderPublicDemo(sampleDate, renewals, budget, categories),
+    "index.html": renderPublicDemo(demo),
     ...renderStoryPages(),
     "demo.js": scripts["demo.js"],
     "landing.js": scripts["landing.js"],
     "demo.css": Bun.file(new URL("demo.css", import.meta.url)),
+    "clips.css": Bun.file(new URL("clips.css", import.meta.url)),
     "face.css": Bun.file(new URL("brand/rig/julius-face.css", import.meta.url)),
     "julius.png": Bun.file(new URL("brand/julius.png", import.meta.url)),
+    "julius-pleased.svg": Bun.file(new URL("brand/julius-pleased.svg", import.meta.url)),
     "favicon.png": Bun.file(new URL("brand/favicon.png", import.meta.url)),
   };
   await mkdir(output, { recursive: true });

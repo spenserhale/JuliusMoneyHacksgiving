@@ -8,7 +8,7 @@ Vendored from the shared workspace's `branding/julius-svg-rig/`. Keep these runt
 - `julius-face.css`: external shadow stylesheet for the site's strict `style-src 'self'` policy.
 - `julius-face.d.ts`: browser-facing types for TypeScript callers.
 
-The hero and chat use skeptical with idle blinks. Chat switches to thinking on a valid native form submission, then the server-rendered response starts skeptical again. Welcome and pleased remain unused by these pages.
+The hero and chat use skeptical with idle blinks. Chat switches to thinking on a valid native form submission, then the server-rendered response starts skeptical again. Each homepage clip has a face posed by `data-cues`: welcome or skeptical, thinking while you type and wait, then skeptical again. The fourth clip turns pleased. `brand/julius-pleased.svg` is the shared rig's static pleased state, used as that clip's fallback without JavaScript.
 
 The existing image is light-DOM fallback if the module cannot load; the custom element's shadow tree replaces its rendering when ready. Layout space is reserved before either loads. No separate image-swap loader is needed.
 

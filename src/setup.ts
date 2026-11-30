@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { readConfig, telegramBaseURL } from "./config";
+import { demoName } from "./demo-person";
 import { decisionDetails, decisionProviders, type DecisionProvider } from "./decision";
 import { runDoctor, type Check } from "./doctor";
 import { ProviderError } from "./http";
@@ -62,6 +63,8 @@ const ollamaKeys = "https://ollama.com/settings/keys";
 const connectors = "https://fly.io/dashboard";
 const appDirectory = "/home/sprite/julius";
 const service = "julius-renewals";
+const minPasswordLength = 12;
+const envSafe = /^[\w:/.@+=~-]*$/;
 const cloudModel = "mimo-v2.6-flash";
 
 function randomSecret(): string {
@@ -88,7 +91,7 @@ export async function writeEnv(path: string, updates: Record<string, string>): P
   const current = await readFile(path, "utf8").catch(() => "");
   const pending = new Map(Object.entries(updates));
   for (const [key, value] of pending) {
-    if (!/^[\w:/.@+=~-]*$/.test(value)) throw new Error(`${key} has a character that does not belong in an environment file.`);
+    if (!envSafe.test(value)) throw new Error(`${key} has a character that does not belong in an environment file.`);
   }
   const lines = current.split("\n").map((line) => {
     const key = line.match(/^\s*(?:export\s+)?([A-Z][A-Z\d_]*)\s*=/)?.[1];
@@ -171,12 +174,6 @@ function setupContext({ env, terminal, flags, fetch = globalThis.fetch, pairSeco
   return { confirm, secret, pairTelegram };
 }
 
-const telegramNeed: Need = {
-  id: "TELEGRAM_BOT_TOKEN",
-  action: "Create a bot with BotFather (/newbot) and put its token in .env as TELEGRAM_BOT_TOKEN.",
-  url: botFather,
-};
-
 /** Installed models that can do a job. Cloud models are left out because they send the budget away. */
 async function localModels(fetch: typeof globalThis.fetch): Promise<{ voice: string[]; decision: string[] }> {
   try {
@@ -206,7 +203,7 @@ function decisionModel(flags: SetupOptions["flags"], provider: DecisionProvider,
   return flags["decision-model"] ?? ((saved.provider === provider && saved.model) || decisionDetails[provider].model);
 }
 
-/** Sets up Telegram, a decision model, and Ollama for a run on this computer. */
+/** Sets up a decision model and Ollama for a run on this computer. Pairs Telegram only when a bot token is already set. */
 export async function setupLocal(options: SetupOptions): Promise<{ checks: Check[] }> {
   const { env, directory, terminal, flags, fetch = globalThis.fetch } = options;
   const { secret, pairTelegram } = setupContext(options);
@@ -227,23 +224,21 @@ export async function setupLocal(options: SetupOptions): Promise<{ checks: Check
     const decides = flags.decision ?? env.DECISION_PROVIDER?.trim();
     const wantsCloud = (flags.ollama ?? env.OLLAMA_MODE?.trim()) === "cloud" || decides === "ollama-cloud";
     const needs = [
-      ...(env.TELEGRAM_BOT_TOKEN?.trim() ? [] : [telegramNeed]),
       ...(decides === "typesafe" && !env.TYPESAFE_API_KEY?.trim() ? [typesafeNeed] : []),
       ...(wantsCloud && !env.OLLAMA_API_KEY?.trim() ? [ollamaNeed] : []),
     ];
     if (needs.length) throw new NeedsPerson(needs);
   }
 
-  terminal.say("\n1. Telegram\nTelegram is how Julius reaches you.");
-  if (terminal.interactive && !env.TELEGRAM_BOT_TOKEN) {
-    terminal.say(`Create a bot with BotFather (/newbot): ${botFather}`);
+  const botToken = env.TELEGRAM_BOT_TOKEN?.trim();
+  if (botToken) {
+    updates.TELEGRAM_BOT_TOKEN = botToken;
+    updates.TELEGRAM_CHAT_ID = (await pairTelegram(botToken)).chatId;
+    await save();
   }
-  updates.TELEGRAM_BOT_TOKEN = await secret("TELEGRAM_BOT_TOKEN", "Bot token", telegramNeed);
-  updates.TELEGRAM_CHAT_ID = (await pairTelegram(updates.TELEGRAM_BOT_TOKEN)).chatId;
-  await save();
 
   const models = await localModels(fetch);
-  terminal.say("\n2. Decisions\nA decision model picks the category for an uncategorized purchase. Jev on TypeSafe is recommended. Clef on Ollama Cloud is the alternative.");
+  terminal.say("\n1. Decisions\nA decision model picks the category for an uncategorized purchase. Jev on TypeSafe is recommended. Clef on Ollama Cloud is the alternative.");
   terminal.say("Below 70% confidence, the speaking model names one category and shows no percentage.");
   terminal.say("  typesafe      Jev, hosted by TypeSafe AI\n  ollama-cloud  Clef on Ollama Cloud. Needs a paid plan or credits.\n  ollama-local  An open model on this computer, such as Nimble");
   const likely = env.TYPESAFE_API_KEY?.trim() ? "typesafe" : models.decision.length ? "ollama-local" : undefined;
@@ -273,7 +268,7 @@ export async function setupLocal(options: SetupOptions): Promise<{ checks: Check
   }
   await save();
 
-  terminal.say("\n3. Ollama\nOllama writes Julius's spoken line. Local keeps the budget on this computer.");
+  terminal.say("\n2. Ollama\nOllama answers in the chat. Local keeps the budget on this computer.");
   let mode = flags.ollama ?? env.OLLAMA_MODE?.trim()
     ?? (terminal.interactive ? await terminal.ask("Use local, cloud, or off?", models.voice.length ? "local" : "off") : models.voice.length ? "local" : "off");
   if (!["local", "cloud", "off"].includes(mode)) throw new Error("Use local, cloud, or off for Ollama.");
@@ -310,10 +305,10 @@ function matchesPartner(connection: Connection, pattern: RegExp): boolean {
   return pattern.test(connection.provider_account_name ?? "") || pattern.test(connection.provider_info?.base_api_url ?? "");
 }
 
-/** Sets up the hosted demo: a Sprite, its connectors, the service, and the Telegram webhook. */
+/** Sets up the hosted app: a Sprite, its connectors, the service, App Login, and Web Push. */
 export async function setupSprite(options: SetupOptions): Promise<{ checks: Check[]; origin: string }> {
   const { env, directory, terminal, flags, run = runCommand, fetch = globalThis.fetch } = options;
-  const { confirm, secret, pairTelegram } = setupContext(options);
+  const { confirm } = setupContext(options);
   const path = join(directory, ".env.sprite");
   const saved = parseEnv(await readFile(path, "utf8").catch(() => ""));
 
@@ -337,7 +332,7 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
     }
   }
 
-  terminal.say("\n1. Fly.io Sprite\nJulius lives here, asleep until Telegram or a scheduler wakes him.");
+  terminal.say("\n1. Fly.io Sprite\nJulius lives here, asleep until you or a scheduler wakes him.");
   const account = await run(["sprite", "api", "/v1/sprites", "--", "-sS"]).catch(() => undefined);
   if (!account || account.code !== 0 || !account.stdout.includes('"sprites"')) {
     throw new NeedsPerson([{
@@ -357,28 +352,16 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
   const origin = String(found.body?.url ?? "").replace(/\/$/, "");
   if (!/^https:\/\/[a-z\d-]+\.sprites\.app$/.test(origin)) throw new Error("Could not read the Sprite URL.");
 
-  terminal.say("\n2. Telegram\nThe bot token goes into a Sprites connector. The Sprite never holds it.");
+  terminal.say("\n2. App Login and push alerts\nA password protects the inbox and chat. Push alerts go to the devices where you turn them on.");
   const connections = async () => ((await api("/v1/oauth/connections")).body?.connections ?? []) as Connection[];
   const gateway = ({ provider, id }: Connection) => `https://api.sprites.dev/v1/gateway/${provider}/${id}`;
-  let telegramGateway = saved.get("TELEGRAM_GATEWAY_URL");
-  let chatId = saved.get("TELEGRAM_CHAT_ID");
-  if (!telegramGateway || !chatId) {
-    if (terminal.interactive && !env.TELEGRAM_BOT_TOKEN) terminal.say(`Create a bot with BotFather (/newbot): ${botFather}`);
-    const token = await secret("TELEGRAM_BOT_TOKEN", "Bot token", telegramNeed);
-    chatId = (await pairTelegram(token)).chatId;
-    const created = await api("/v1/oauth/connections/custom_api", "POST", {
-      name: `telegram-${name}`,
-      base_api_url: "https://api.telegram.org",
-      access_token: token,
-      auth_method: "url_path",
-      auth_url_path_template: "/bot{token}",
-      test_url: "/getMe",
-      description: "Julius Money Telegram bot",
-      access_policy: { name_prefix: name },
-    });
-    const connection = created.body?.connection as Connection | undefined;
-    if (created.status !== 201 || !connection?.id) throw new Error("Sprites did not create the Telegram connector.");
-    telegramGateway = gateway(connection);
+  const savedPassword = saved.get("APP_PASSWORD") || env.APP_PASSWORD?.trim();
+  const typedPassword = !savedPassword && terminal.interactive
+    ? (await terminal.secret(`App password, ${minPasswordLength} characters or more (Enter to generate one):`)).trim() : "";
+  // Short enough to type on a phone.
+  const appPassword = savedPassword || typedPassword || randomBytes(12).toString("base64url");
+  if (appPassword.length < minPasswordLength || !envSafe.test(appPassword)) {
+    throw new Error(`Use an app password of at least ${minPasswordLength} letters, digits, or : / . @ + = ~ - _ with no spaces.`);
   }
 
   terminal.say("\n3. Partner connectors\nBox holds the register. TypeSafe or Ollama picks categories. Ollama writes the spoken line.");
@@ -474,11 +457,13 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
     WAKE_TOKEN: saved.get("WAKE_TOKEN") ?? randomSecret(),
     STATE_DB: `${appDirectory}/state/inbox.sqlite`,
     TIME_ZONE: saved.get("TIME_ZONE") ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
-    // A new setup uses the fictional date. Removing it later switches to today's date for good.
-    ...(saved.has("WAKE_TOKEN") ? {} : { AS_OF: "2026-11-25" }),
-    TELEGRAM_GATEWAY_URL: telegramGateway,
-    TELEGRAM_CHAT_ID: chatId,
-    TELEGRAM_WEBHOOK_SECRET: saved.get("TELEGRAM_WEBHOOK_SECRET") ?? randomSecret(),
+    // A new setup uses the fictional date and person. Removing them later switches to the owner's own for good.
+    ...(saved.has("WAKE_TOKEN") ? {} : { AS_OF: "2026-11-25", OWNER_NAME: env.OWNER_NAME?.trim() || demoName }),
+    APP_PASSWORD: appPassword,
+    WEB_PUSH_ENABLED: "true",
+    // Telegram would replace Web Push, so an earlier pairing is turned off.
+    ...Object.fromEntries(["TELEGRAM_GATEWAY_URL", "TELEGRAM_CHAT_ID", "TELEGRAM_WEBHOOK_SECRET"]
+      .filter((key) => saved.get(key)).map((key) => [key, ""])),
     ...providerValues,
     ...(providerValues.OLLAMA_GATEWAY_URL && voiceModel ? { OLLAMA_MODEL: voiceModel } : {}),
     // An unanswered choice stays open, so adding a connector later turns decisions on.
@@ -487,7 +472,7 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
     }),
     ...(/^\d+$/.test(fileId) ? { BOX_FILE_ID: fileId } : {}),
   };
-  // Saved before stopping for a person, so a rerun keeps the pairing and secrets.
+  // Saved before stopping for a person, so a rerun keeps the password and secrets.
   await writeEnv(path, values);
   if (needs.length) throw new NeedsPerson(needs);
   readConfig(Object.fromEntries(parseEnv(await readFile(path, "utf8"))));
@@ -521,8 +506,8 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
     + `else sprite-env services create ${service} --cmd "$(command -v bun)" --args "--env-file=.env.sprite,src/server.ts" `
     + `--dir ${appDirectory} --http-port 8080 --no-stream; fi`);
 
-  terminal.say("\n6. Public URL\nTelegram cannot sign in to Fly.io, so its webhook needs a public Sprite URL.");
-  terminal.say("The web inbox closes. Only /telegram and /wake answer, and each requires its own secret.");
+  terminal.say("\n6. Public URL\nYour phone opens Julius without a Fly.io sign-in, so the Sprite URL is public.");
+  terminal.say("App Login asks for the password before the inbox or chat. The scheduler's /wake needs its own secret.");
   const allowed = flags["allow-public-url"]
     || (terminal.interactive && /^y(es)?$/i.test(await terminal.ask(`Make ${origin} public? (y/N)`)));
   if (!allowed) {
@@ -531,12 +516,11 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
     }]);
   }
   await sprite("config", "update", "-s", name, "--url-auth", "public");
-  const closed = await fetch(origin, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
-  if (closed.status !== 404) {
+  const gate = await fetch(origin, { redirect: "manual", signal: AbortSignal.timeout(30_000) }).catch(() => undefined);
+  if (gate?.status !== 303 || !gate.headers.get("Location")?.startsWith("/login")) {
     await sprite("config", "update", "-s", name, "--url-auth", "sprite");
-    throw new Error(`The inbox answered HTTP ${closed.status} on the public URL. Made the URL private again.`);
+    throw new Error(`The public URL did not ask for the app password (HTTP ${gate?.status ?? "no answer"}). Made the URL private again.`);
   }
-  await inApp("bun --env-file=.env.sprite src/cli.ts telegram-webhook");
 
   terminal.say("\n7. First check-in");
   const wake = await fetch(`${origin}/wake`, {
@@ -544,7 +528,7 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
   });
   if (!wake.ok) throw new Error(`The first check-in returned HTTP ${wake.status}.`);
   const { created } = await wake.json() as { created: number };
-  terminal.say(`Created ${created} new check-ins. Look at Telegram.`);
+  terminal.say(`Created ${created} new check-ins. Sign in at ${origin}/login, then choose Enable push alerts.`);
   return { checks, origin };
 }
 
@@ -561,8 +545,8 @@ export async function setupStatus({ env, directory, run = runCommand, fetch = gl
     bun: Bun.version,
     dependencies: await Bun.file(join(directory, "node_modules/@julius-money/core/package.json")).exists(),
     local: {
-      required: set(["TELEGRAM_BOT_TOKEN"], inEnv),
-      setByPairing: set(["TELEGRAM_CHAT_ID"], inEnv),
+      required: {},
+      telegram: set(["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"], inEnv),
       optional: set(["DECISION_PROVIDER", "DECISION_MODEL", "OLLAMA_MODE", "OLLAMA_MODEL"], inEnv),
       requiredForTypeSafe: set(["TYPESAFE_API_KEY"], inEnv),
       requiredForOllamaCloud: set(["OLLAMA_API_KEY"], inEnv),
@@ -570,8 +554,9 @@ export async function setupStatus({ env, directory, run = runCommand, fetch = gl
     localOllama: { running: models.voice.length + models.decision.length > 0, models: models.voice, decisionModels: models.decision },
     sprite: {
       signedIn: account?.code === 0 && account.stdout.includes('"sprites"'),
-      required: { ...set(["TELEGRAM_GATEWAY_URL", "TELEGRAM_CHAT_ID", "BOX_CONNECTION_ID"], inSprite),
+      required: { ...set(["BOX_CONNECTION_ID"], inSprite),
         ...set(["BOX_FILE_ID"], (name) => inEnv(name) || inSprite(name)) },
+      generated: set(["APP_PASSWORD", "WEB_PUSH_ENABLED"], inSprite),
       optional: set(["DECISION_PROVIDER", "DECISION_MODEL", "TYPESAFE_GATEWAY_URL", "OLLAMA_GATEWAY_URL"], inSprite),
     },
   };
@@ -622,8 +607,8 @@ export function openTerminal(json: boolean): Terminal & { close(): void } {
 
 const usage = `Usage: bun run demo:setup [local|sprite|status|apply] [options]
 
-  local    Telegram, a decision model, and Ollama on this computer. Writes .env.
-  sprite   The hosted demo on a Fly.io Sprite. Writes .env.sprite.
+  local    A decision model and Ollama on this computer. Writes .env.
+  sprite   The hosted app on a Fly.io Sprite, with App Login and Web Push. Writes .env.sprite.
   status   What is ready. Changes nothing.
   apply    Read the wizard block on stdin and finish setup. A secret passed as an argument is rejected.
 
@@ -633,8 +618,7 @@ const usage = `Usage: bun run demo:setup [local|sprite|status|apply] [options]
   --ollama <mode>       local, cloud, or off for what Julius says in a local run.
   --model <name>        Ollama model for what Julius says. Default is the smallest installed, or mimo-v2.6-flash in the cloud.
   --yes                 Approve creating the Sprite, granting connector access, and skipping optional connectors.
-  --allow-public-url    Approve the public Sprite URL that Telegram needs.
-  --replace-webhook     Approve disconnecting the bot's current webhook.
+  --allow-public-url    Approve the public Sprite URL. App Login asks for the password there.
   --terminal            Ask in this terminal instead of opening the browser.
   --json                Print one JSON result and never prompt.
 
@@ -708,8 +692,8 @@ async function main(): Promise<number> {
       : asked === "local" ? await setupLocal(options) : await setupSprite(options);
     const ok = result.checks.every(({ status }) => status !== "failed");
     const next = (asked === "sprite" || "origin" in result)
-      ? "Message the bot /check or /inbox."
-      : "STATE_DB=state/telegram-demo.sqlite bun run demo";
+      ? "Sign in with the APP_PASSWORD saved in .env.sprite, then turn on push alerts."
+      : "bun run demo";
     if (json) console.log(JSON.stringify({ ok, ...result, next }));
     else {
       for (const { name, status, detail } of result.checks) terminal.say(`${status.padEnd(6)} ${name.padEnd(8)} ${detail}`);

@@ -132,6 +132,7 @@ const answerInstructions = [
   [
     "Answer the owner's message in at most three short sentences using only FACTS.",
     "Copy amounts exactly as FACTS writes them. Do no arithmetic. If FACTS does not say, say you do not have that number.",
+    "If FACTS says who you are talking to, you may say that name once, even a name the voice skill tells you not to use.",
     "Never claim to have changed the budget, the register, or an account. You can only read them.",
     "Use one shape from the voice skill. Do not paste a scene.",
   ].join(" "),
@@ -142,6 +143,7 @@ const threadInstructions = [
   [
     "Answer the owner's message for the web chat using ONLY FACTS.",
     "Copy every amount and date verbatim as FACTS writes them. Do no arithmetic and never invent totals, sums, percentages, counts, or number words (like two, three, or half). If FACTS does not say, say you do not have that number.",
+    "If FACTS says who you are talking to, you may say that name once, even a name the voice skill tells you not to use.",
     "Never assign a category to a purchase marked no category; list purchases by payee name and list categories by their category balance lines.",
     "Never claim to have changed the budget, the register, or an account. You can only read them. Never write URLs, links, HTML, or numbered lists.",
     "Keep your spoken commentary to one or two short sentences in Julius's voice (do not paste a scene, and do not repeat the table rows line by line in prose).",

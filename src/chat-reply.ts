@@ -20,6 +20,9 @@ interface Notice {
   actions: Action[];
   /** The same question may work a second time. */
   retry?: boolean;
+  /** Something to approve, not a problem. */
+  approve?: { cardId: string; category: string };
+  calm?: boolean;
 }
 
 const inbox: Action = { label: "Open the inbox", href: "/" };
@@ -35,6 +38,21 @@ const help = (heading: string, label = "How to fix this"): Action => ({ label, h
 
 /** What each problem tells the owner. `detail` is a model name, an HTTP status, or the amounts in question. */
 const notices: Record<string, (place: Place, detail: string) => Notice> = {
+  "check-in": (_, cardId) => ({
+    text: "Talk it over here. It stays open in the inbox until you answer it there.",
+    actions: [{ label: "Open this check-in", href: `/#check-in-${cardId}` }],
+    calm: true,
+  }),
+  suggest: (_, detail) => {
+    const [cardId = "", ...name] = detail.split(" ");
+    const category = name.join(" ");
+    return {
+      text: `That sounds like ${category}. I only write it down when you approve it.`,
+      actions: [{ label: "Pick another category", href: `/#check-in-${cardId}` }],
+      approve: { cardId, category },
+      calm: true,
+    };
+  },
   "no-model": () => ({
     text: "I can't answer questions yet. No chat model is connected.",
     actions: [help("connect-a-chat-model", "How to connect one"), inbox],
@@ -98,6 +116,16 @@ export function placeOf(ollama: OllamaConfig | undefined): Place {
 /** Only a code and its detail are stored, so a payee name can never become a link. */
 function problem(code: string, place: Place, detail = ""): ChatReply {
   return { role: "notice", text: [code, place, detail].join(" ").trim() };
+}
+
+/** Sits under a check-in that was opened from the inbox. */
+export function checkInNotice(cardId: string): ChatReply {
+  return problem("check-in", "local", cardId);
+}
+
+/** Offers the category the owner's own words point to. */
+export function suggestNotice(cardId: string, category: string): ChatReply {
+  return problem("suggest", "local", `${cardId} ${category.replace(/\s+/g, " ").trim()}`);
 }
 
 function providerProblem(error: unknown, place: Place, model: string): ChatReply {
@@ -183,11 +211,14 @@ export function renderNotice(stored: string, question?: string): string {
   const retry = notice.retry && question
     ? `<button type="button" class="chip" data-prompt-chip="${escapeAttr(question)}">Ask again</button>`
     : "";
-  return `<aside class="ui-callout" data-slot="notice" data-tone="over">
+  const approve = notice.approve
+    ? `<form method="post" action="/budget/${escapeAttr(notice.approve.cardId)}"><input type="hidden" name="action" value="answer"><button class="chip" name="category" value="${escapeAttr(notice.approve.category)}">Approve ${escapeHtml(notice.approve.category)}</button></form>`
+    : "";
+  return `<aside class="ui-callout" data-slot="notice" data-tone="${notice.calm ? "left" : "over"}">
     <span class="ui-callout-bar" aria-hidden="true"></span>
     <div class="ui-callout-body">
       <p data-slot="bubble-content">${escapeHtml(notice.text)}</p>
-      <p class="notice-actions">${retry}${links.join("")}</p>
+      <div class="notice-actions">${approve}${retry}${links.join("")}</div>
     </div>
   </aside>`;
 }

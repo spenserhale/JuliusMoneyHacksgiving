@@ -1,11 +1,9 @@
 import type { CatchUp } from "./catch-up";
 import { BadCharge, NotADemoPlan, sampleCharges, type DemoData, type DemoStatus } from "./demo-data";
 import { escapeHtml } from "./page";
-import { inboxStyles, pageHead } from "./page-parts";
+import { studioPage, type StudioOptions } from "./studio";
 
-interface PageOptions {
-  devReload?: boolean;
-}
+type PageOptions = StudioOptions;
 
 interface Context {
   demo: DemoData;
@@ -30,11 +28,7 @@ const styles = `
     li { min-width: 0; }
     .fields { display: grid; gap: .75rem; }
     .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
-    select {
-      display: block; width: 100%; min-height: 44px; padding: .45rem .6rem; background: var(--paper);
-      border: 2px solid var(--pine); border-radius: var(--radius-control); color: inherit; font: inherit;
-    }
-    .notice { margin-top: .85rem; padding: .6rem .85rem; background: var(--sage); border-radius: var(--radius-control); }
+    .desk form { margin-top: .8rem; }
     .check { display: flex; gap: .6rem; align-items: center; min-height: 44px; }
     .check input { width: 1.25rem; min-height: 1.25rem; height: 1.25rem; flex: none; }
     pre { overflow-x: auto; padding: .75rem; background: var(--canvas); border-radius: var(--radius-control); font-size: .85rem; }
@@ -118,27 +112,17 @@ WEB_PUSH_ENABLED=true</pre>
   </li>
 </ul></section>`;
 
-function page(content: string, notice: string | undefined, { devReload }: PageOptions): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-${pageHead}  <title>Demo data · Julius Money</title>
-  <style>
-${inboxStyles}${styles}  </style>
-</head>
-<body>
-  <main>
-    <header>
-      <p class="brand">Julius Money</p>
-      <h1>Demo data</h1>
-      <nav><a href="/catch-up">Catch up</a><a href="/">Inbox</a></nav>
-      ${notice ? `<p class="notice" role="status">${notice}</p>` : ""}
-    </header>
-    ${content}
-  </main>
-  ${devReload ? '<script src="/dev-reload.js" defer></script>' : ""}
-</body>
-</html>`;
+function page(content: string, notice: string | undefined, options: PageOptions): string {
+  return studioPage({
+    title: "Demo data", heading: "Demo data", view: "catch-up", mood: "welcome", moodLabel: "Practice money",
+    options: { ...options, catchUp: true, pushEnabled: false }, styles,
+    lower: `<nav class="threads" aria-label="Catch-up tools">
+      <p class="threads-label">Tools</p>
+      <div class="thread-list"><a href="/demo-data" aria-current="page">Demo data</a></div>
+    </nav>`,
+    content: `${notice ? `<p class="notice" role="status">${notice}</p>` : ""}
+    ${content}`,
+  });
 }
 
 export async function renderDemoData({ demo, catchUp }: Context, done: string | null, options: PageOptions): Promise<string> {

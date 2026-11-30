@@ -1,13 +1,9 @@
 import { formatMoney } from "./assistant";
 import type { Answered, CatchUp, CatchUpView, Question, ScopeChoice } from "./catch-up";
 import { escapeHtml } from "./page";
-import { inboxStyles, pageHead, pushControls } from "./page-parts";
+import { studioPage, type StudioOptions } from "./studio";
 
-interface PageOptions {
-  signedIn?: boolean;
-  pushEnabled?: boolean;
-  devReload?: boolean;
-}
+type PageOptions = StudioOptions;
 
 const plural = (count: number, one: string) => `${count} ${count === 1 ? one : `${one}s`}`;
 
@@ -16,7 +12,9 @@ function attribute(text: string): string {
 }
 
 const styles = `
-    .ask { font-size: 1.15rem; font-weight: 650; }
+    .ask { font: 500 1.32rem/1.35 var(--font-serif); color: var(--forest-deep); }
+    .lead { font: 500 clamp(1.5rem, 1.1rem + 1.5vw, 2.05rem)/1.16 var(--font-serif); color: var(--forest-deep); }
+    .lead + .notice { margin-top: 1rem; }
     .charges { margin: .75rem 0 0; }
     .charges summary { cursor: pointer; font-weight: 650; min-height: 44px; display: flex; align-items: center; }
     .charges table { width: 100%; border-collapse: collapse; }
@@ -26,15 +24,11 @@ const styles = `
     .charges td:last-child { text-align: right; }
     .left-in-ynab { margin-top: 1.5rem; }
     .choices { display: grid; gap: .6rem; margin-top: 1rem; }
-    .choices button { width: 100%; text-align: left; }
+    .desk .choices button { width: 100%; justify-content: flex-start; border-radius: .9rem; text-align: left; }
     .other { display: flex; gap: .5rem; align-items: end; flex-wrap: wrap; margin-top: 1rem; }
     .other label { flex: 1 1 12rem; }
-    select {
-      display: block; width: 100%; min-height: 44px; padding: .45rem .6rem; background: var(--paper);
-      border: 2px solid var(--pine); border-radius: var(--radius-control); color: inherit; font: inherit;
-    }
     .aside { display: flex; gap: .5rem; flex-wrap: wrap; }
-    .notice { margin-top: .85rem; padding: .6rem .85rem; background: var(--sage); border-radius: var(--radius-control); }
+    .desk li .notice { margin-top: .85rem; }
     .answered li { display: flex; justify-content: space-between; gap: .75rem; align-items: center; flex-wrap: wrap; }
     .answered form { margin: 0; }
 `;
@@ -143,35 +137,21 @@ function leftInYnab({ deposits, splits }: CatchUpView["leftInYnab"]): string {
   return items.length ? `<p class="muted section-note left-in-ynab">${items.join(" and ")} with no category can only be handled in YNAB.</p>` : "";
 }
 
-function page(content: string, { signedIn, pushEnabled, devReload }: PageOptions, note = "", demoLink = false): string {
-  return `<!doctype html>
-<html lang="en">
-<head>
-${pageHead}  <title>Catch up · Julius Money</title>
-  <style>
-${inboxStyles}${styles}  </style>
-</head>
-<body>
-  <main>
-    <header>
-      <p class="brand">Julius Money</p>
-      <h1>Catch up</h1>
-      <p class="muted">A few questions a day until every charge has a home.</p>
-      <nav>
-        <a href="/">Inbox</a>
-        <a href="/chat">Chat</a>
-        ${demoLink ? '<a href="/demo-data">Demo data</a>' : ""}
-        ${signedIn ? '<form class="logout" method="post" action="/logout"><button class="link-btn" type="submit">Sign out</button></form>' : ""}
-      </nav>
-      ${note ? `<p class="notice">${note}</p>` : ""}
-      ${pushEnabled ? pushControls : ""}
-    </header>
-    ${content}
-  </main>
-  ${pushEnabled ? '<script src="/push-client.js" defer></script>' : ""}
-  ${devReload ? '<script src="/dev-reload.js" defer></script>' : ""}
-</body>
-</html>`;
+function page(content: string, options: PageOptions, note = "", demoLink = false): string {
+  return studioPage({
+    title: "Catch up", heading: "Catch up", view: "catch-up", mood: "skeptical", moodLabel: "A few questions a day",
+    options: { ...options, catchUp: true }, styles,
+    lower: demoLink ? `<nav class="threads" aria-label="Catch-up tools">
+      <p class="threads-label">Tools</p>
+      <div class="thread-list"><a href="/demo-data">Demo data</a></div>
+    </nav>` : "",
+    content: `<header>
+        <p class="lead">A few questions a day until every charge has a home.</p>
+        ${note ? `<p class="notice">${note}</p>` : ""}
+      </header>
+      ${content}
+      ${demoLink ? '<p class="muted phone-only"><a href="/demo-data">Demo data</a></p>' : ""}`,
+  });
 }
 
 export function renderCatchUp(view: CatchUpView, options: PageOptions): string {

@@ -1,8 +1,10 @@
-/** Public URLs for the three use-case pages. The built file names stay flat. */
+/** Public URLs for the use-case pages. The built file names stay flat. */
 export const storyRoutes = [
   { id: "delivery", path: "/stories/delivery", file: "story-delivery.html" },
-  { id: "coffee", path: "/stories/coffee", file: "story-coffee.html" },
   { id: "streaming", path: "/stories/streaming", file: "story-streaming.html" },
+  { id: "reallocation", path: "/stories/reallocation", file: "story-reallocation.html" },
+  { id: "goals", path: "/stories/goals", file: "story-goals.html" },
+  { id: "data", path: "/stories/data", file: "story-data.html" },
 ] as const;
 
 export type StoryId = (typeof storyRoutes)[number]["id"];

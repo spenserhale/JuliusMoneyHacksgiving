@@ -3,6 +3,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { escapeHtml } from "./page";
+import { studioHead, studioStyles } from "./studio";
 
 const sessionCookieName = "julius_session";
 const sessionTtlSeconds = 30 * 24 * 60 * 60; // 30 days
@@ -134,64 +135,73 @@ export async function readLoginPost(request: Request): Promise<{ password: strin
   return { password, next };
 }
 
-export function renderLogin({ next = "/chat", error, devReload = false }: { next?: string; error?: string; devReload?: boolean } = {}): string {
+interface LoginOptions {
+  next?: string;
+  error?: string;
+  devReload?: boolean;
+  ownerName?: string;
+}
+
+/** The sign-in page, on the same stage as the app behind it. */
+export function renderLogin({ next = "/chat", error, devReload = false, ownerName }: LoginOptions = {}): string {
   const safeNext = safeNextPath(next, "/chat");
+  const greeting = ownerName ? `Welcome, ${escapeHtml(ownerName)}.` : "Sign in";
+  const mood = error ? "skeptical" : "welcome";
   return `<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#35543f">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Julius">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" type="image/png" href="/favicon.png">
-  <link rel="apple-touch-icon" href="/icon.png">
-  <title>Sign in · Julius Money</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem;
-      color: #25251e; background: #f6f2e9; font: 1rem/1.55 system-ui, sans-serif;
-    }
-    main {
-      width: min(100%, 25rem); padding: 1.75rem;
-      background: #fffdfa; border: 1px solid #ded7ca; border-top: 3px solid #35543f; border-radius: .85rem;
-    }
-    .brand { margin: 0; color: #35543f; font-size: .95rem; font-weight: 700; }
-    h1 { margin: .35rem 0 .45rem; font: 500 2rem/1.12 Georgia, serif; }
-    p { margin: 0; color: #5c5b50; }
-    form { display: grid; gap: .85rem; margin-top: 1.35rem; }
-    label { display: grid; gap: .35rem; color: #25251e; font-size: .9rem; font-weight: 650; }
-    input[type="password"] {
-      width: 100%; min-height: 44px; padding: .55rem .7rem;
-      background: #fff; border: 1px solid #82796a; border-radius: .45rem;
-      color: #25251e; font: inherit;
-    }
-    input:focus-visible, button:focus-visible { outline: 3px solid #ae5c26; outline-offset: 3px; }
-    button {
-      min-height: 44px; padding: .6rem 1rem; border: 0; border-radius: .5rem;
-      color: #fff; background: #35543f; font: inherit; font-weight: 650; cursor: pointer;
-    }
-    button:hover { background: #263f2e; }
-    .error { color: #922d14; font-weight: 650; }
+${studioHead("Sign in")}  <style>
+${studioStyles}
+    .door { flex: 1; min-height: 0; display: grid; place-items: center; overflow-y: auto; padding: 1.5rem; }
+    .door-card { width: min(100%, 25rem); animation: msgRise .42s cubic-bezier(.22, 1, .36, 1) both; }
+    .door h1 { margin: 0 0 .4rem; font: 500 clamp(2.3rem, 1.6rem + 2.4vw, 3.1rem)/1.08 var(--font-serif); color: var(--forest-deep); letter-spacing: -.015em; overflow-wrap: anywhere; }
+    .door p { color: var(--muted); white-space: normal; }
+    .door form { display: grid; gap: .9rem; margin-top: 1.6rem; }
+    .door label { display: grid; gap: .35rem; color: var(--muted); font-size: .9rem; font-weight: 650; }
+    .door input[type="password"] { width: 100%; min-height: 50px; padding: .6rem 1rem; border: 1.5px solid #cfc6b6; border-radius: 1.1rem; background: var(--surface); color: var(--ink); font: inherit; box-shadow: 0 10px 30px rgba(37, 37, 30, .07); }
+    .door input:focus-visible { outline: none; border-color: var(--copper); box-shadow: 0 0 0 3px rgba(174, 92, 38, .16); }
+    .door button { min-height: 50px; border: 0; border-radius: 999px; background: var(--forest); color: #fffdfa; font: inherit; font-weight: 650; cursor: pointer; transition: background .18s ease, transform .18s cubic-bezier(.22, 1, .36, 1), box-shadow .18s ease; }
+    .door button:hover { background: var(--forest-deep); transform: translateY(-1px); box-shadow: 0 6px 14px rgba(36, 59, 44, .24); }
+    .door .error { color: var(--danger); font-weight: 650; }
+    .stage-rail--door { justify-content: center; }
+    .stage-rail--door .rail-bar { position: absolute; top: 1.3rem; left: 1.3rem; }
+    @media (max-width: 860px) { .stage-rail--door .brand { display: block; } .stage-rail--door .rail-bar { top: .9rem; left: 1rem; } .stage-rail--door .spotlight { margin: 1.4rem auto .3rem; } }
   </style>
 </head>
-<body>
-  <main>
-    <p class="brand">Julius Money</p>
-    <h1>Sign in</h1>
-    <p>This inbox and chat are private to the owner.</p>
-    <form method="post" action="/login">
-      <input type="hidden" name="next" value="${escapeHtml(safeNext)}">
-      <label>
-        Password
-        <input type="password" name="password" autocomplete="current-password" required autofocus>
-      </label>
-      ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
-      <button type="submit">Sign in</button>
-    </form>
+<body data-chat-root data-empty="true" data-mood="${mood}" data-typing="false">
+  <aside class="stage-rail stage-rail--door">
+    <div class="rail-bar"><span class="brand">Julius Money</span></div>
+    <div class="spotlight">
+      <div class="arch" data-face-stage>
+        <span class="arch-ring" aria-hidden="true"></span>
+        <julius-face expression="${mood}" idle stylesheet="/rig/julius-face.css" style="--julius-size: 184px">
+          <img src="/icon.png" alt="Julius Money" width="184" height="184">
+        </julius-face>
+      </div>
+      <div class="caption">
+        <span class="waves" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span data-mood-label>${error ? "Try that again" : "Ready when you are"}</span>
+      </div>
+    </div>
+  </aside>
+  <main class="canvas">
+    <div class="door">
+      <div class="door-card">
+        <h1>${greeting}</h1>
+        <p>Your inbox and chat are private to you.</p>
+        <form method="post" action="/login">
+          <input type="hidden" name="next" value="${escapeHtml(safeNext)}">
+          <label>
+            Password
+            <input type="password" name="password" autocomplete="current-password" required autofocus>
+          </label>
+          ${error ? `<p class="error" role="alert">${escapeHtml(error)}</p>` : ""}
+          <button type="submit">Sign in</button>
+        </form>
+      </div>
+    </div>
   </main>
+  <script type="module" src="/chat-ui.js"></script>
   ${devReload ? '<script src="/dev-reload.js" defer></script>' : ""}
 </body>
 </html>`;

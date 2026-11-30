@@ -1,7 +1,7 @@
 import type { RenewalSource } from "@julius-money/adapters";
 import { budgetCheckIns, selectDueRenewalCheckIns } from "@julius-money/core";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
-import { assistantProviders, chatFacts, createAssistant } from "./assistant";
+import { assignableNames, assistantProviders, chatFacts, createAssistant, rankCategories } from "./assistant";
 import { CatchUp, createCatchUpSource } from "./catch-up";
 import { createDemoData } from "./demo-data";
 import { postDemoData, renderDemoData } from "./demo-data-page";
@@ -11,13 +11,14 @@ import { createRegisterSource, type Register, type RegisterSource } from "./box"
 import {
   ChatLog, chatCookie, chatSession, connectionLabel, readChatPost, renderChat,
 } from "./chat";
-import { ownerReply } from "./chat-reply";
+import { checkInNotice, ownerReply, suggestNotice } from "./chat-reply";
 import { localOllamaURL, readConfig, type Config } from "./config";
 import { effortCookie, effortTiers, pickEffort } from "./effort";
 import type { Fetch } from "./http";
-import { Inbox, type BudgetReply } from "./inbox";
+import { Inbox, needsCategory, type BudgetReply, type CardNote } from "./inbox";
 import { createVoice, discoverLocalModels } from "./ollama";
-import { renderInbox } from "./page";
+import { renderInbox } from "./inbox-page";
+import { inboxUiJs } from "./inbox-ui";
 import { createWebPushReachout, pingCatchUp, PushStore, validatePushSubscription } from "./push";
 import {
   brandAsset, chatUiJs, devReloadJs, manifestJson, pushClientJs, rigAsset, serviceWorkerJs,
@@ -30,6 +31,8 @@ import { annotatePurchases } from "./similar";
 import { pollUpdates, type TelegramUpdate } from "./telegram";
 
 const personId = "owner";
+const maxSuggestions = 20;
+const suggestionWaitMs = 20_000;
 
 const responseHeaders = {
   "Cache-Control": "no-store",
@@ -124,6 +127,14 @@ export function startServer(
     return prompts.filter(({ kind }) => kind !== "uncategorized" && kind !== "stale");
   }
 
+  /** What the sidebar and settings need on every page. */
+  const shellOptions = () => ({
+    ...pageOptions,
+    pending: inbox.openCards(personId).length,
+    connection: connectionLabel(config.ollama, config.decision),
+    ownerName: config.ownerName,
+  });
+
   async function pingForCatchUp(quietHours = true): Promise<boolean> {
     const hour = config.hour();
     if (!catchUp || !push || push.count() === 0 || (quietHours && (hour < 8 || hour >= 22))) return false;
@@ -136,6 +147,35 @@ export function startServer(
       console.error("Catch-up ping failed. The question is still open.");
     }
     return false;
+  }
+
+  // The budget adapter's own category list, from the latest read.
+  let categoryNames: string[] = [];
+
+  /** Ranks the budget's categories for each open charge that has none. Telegram prepares its own cards. */
+  async function suggestCategories(): Promise<void> {
+    if (assistant || categoryNames.length < 2) return;
+    const names = categoryNames;
+    const waiting = inbox.openCards(personId).filter((card) => {
+      if (!needsCategory.has(card.kind)) return false;
+      const note = inbox.note(card);
+      const sameList = note?.categories.length === names.length && names.every((name) => note.categories.includes(name));
+      return !sameList || Boolean(judge && !note?.ranked);
+    }).slice(0, maxSuggestions);
+    await Promise.all(waiting.map(async (card) => {
+      inbox.saveNote(card, { spoken: null, ...await rankCategories(card.text, names, { judge, voice }) });
+    }));
+  }
+
+  function inboxPage(status: number, replyErrorId?: string): Response {
+    const notes = new Map<string, CardNote>();
+    for (const card of inbox.openCards(personId)) {
+      const note = inbox.note(card);
+      if (note) notes.set(card.id, note);
+    }
+    return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), replyErrorId, { ...shellOptions(), notes }), status, {
+      "Content-Type": "text/html; charset=utf-8",
+    });
   }
 
   // Process snapshots in read order, even if scheduler requests overlap.
@@ -153,6 +193,7 @@ export function startServer(
 
       const today = config.today();
       const { budget, notices } = register;
+      categoryNames = assignableNames(budget);
       const month = budget?.month === today.slice(0, 7) ? budget.month : null;
       const outboxDestination = destination === "web-push" && (!push || push.count() === 0)
         ? undefined
@@ -203,6 +244,13 @@ export function startServer(
   async function runWake(origin: string): Promise<Response> {
     const result = await wakeOnce(origin);
     await pingForCatchUp();
+    // Suggestions come after the alert. A slow model must not hold up the scheduler, so the rest finishes on its own.
+    const suggestions = suggestCategories().catch(() => { console.error("Category suggestions failed. The inbox lists categories unranked."); });
+    activeWakes.add(suggestions);
+    void suggestions.finally(() => activeWakes.delete(suggestions));
+    let timer: Timer | undefined;
+    await Promise.race([suggestions, new Promise<void>((resolve) => { timer = setTimeout(resolve, suggestionWaitMs); })]);
+    clearTimeout(timer);
     return result
       ? Response.json(result, { headers: responseHeaders })
       : textResponse("Renewal source unavailable. Try again.", 503);
@@ -240,14 +288,13 @@ export function startServer(
       threads: chat.threadsFor(session),
       activeId: threadId,
       defaultSessionId: session,
-      connection: connectionLabel(config.ollama, config.decision),
       efforts,
       effort: pickEffort(efforts, effort),
       draft,
       error,
       readOnly,
       formAction,
-      ...pageOptions,
+      ...shellOptions(),
     }), status, {
       "Content-Type": "text/html; charset=utf-8",
       "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
@@ -269,19 +316,33 @@ export function startServer(
     chat.append(targetThread, "user", parsed.message, session);
     let facts: string | undefined;
     let registerFailed = false;
+    let names: string[] = [];
     try {
       const { budget } = await readRegister();
-      if (budget) facts = chatFacts(budget, config.today(), inbox.openCards(personId));
+      names = assignableNames(budget);
+      if (budget) facts = chatFacts(budget, config.today(), inbox.openCards(personId), config.ownerName);
     } catch {
       registerFailed = true;
       console.error("Register source read failed.");
     }
+    // What the owner says about a charge can settle its category, so the decision model reads it too.
+    const cardId = chat.cardOf(targetThread);
+    const card = cardId ? inbox.card(personId, cardId) : undefined;
+    const ranking = card?.open && needsCategory.has(card.kind) && judge
+      ? rankCategories(card.text, names, { judge, voice }, parsed.message) : undefined;
     const ollama = efforts[pickEffort(efforts, parsed.effort)]?.ollama ?? config.ollama;
     const replies = await ownerReply({
       voice: ollama && createVoice(ollama), ollama, facts, registerFailed, sprite: config.mode === "sprite", question: parsed.message,
       // A model that reads its own error messages starts repeating them.
       history: earlier.flatMap(({ role, text }) => role === "notice" ? [] : [{ role, content: text }]),
     });
+    const ranked = await ranking;
+    if (card && ranked?.suggested) {
+      inbox.saveNote(card, { spoken: inbox.note(card)?.spoken ?? null, ...ranked });
+      const offer = suggestNotice(card.id, ranked.suggested);
+      // Offered once per category. The button stays in the thread.
+      if (!earlier.some(({ role, text }) => role === offer.role && text === offer.text)) replies.push(offer);
+    }
     for (const { role, text } of replies) chat.append(targetThread, role, text, session);
     const location = targetThread === session ? "/chat#end" : `/chat?thread=${targetThread}#end`;
     return textResponse("", 303, {
@@ -371,6 +432,11 @@ export function startServer(
           return textResponse(pushClientJs, 200, { "Content-Type": "application/javascript; charset=utf-8" });
         }
 
+        if (url.pathname === "/inbox-ui.js") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return textResponse(inboxUiJs, 200, { "Content-Type": "application/javascript; charset=utf-8" });
+        }
+
         if (url.pathname === "/chat-ui.js") {
           if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
           return textResponse(chatUiJs, 200, { "Content-Type": "application/javascript; charset=utf-8" });
@@ -435,13 +501,13 @@ export function startServer(
           if (request.method === "GET") {
             const next = safeNextPath(url.searchParams.get("next"), "/chat");
             if (auth.isAuthenticated(request)) return textResponse("", 303, { Location: next });
-            return textResponse(renderLogin({ next, devReload }), 200, { "Content-Type": "text/html; charset=utf-8" });
+            return textResponse(renderLogin({ next, devReload, ownerName: config.ownerName }), 200, { "Content-Type": "text/html; charset=utf-8" });
           }
           if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
           if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
           const parsed = await readLoginPost(request);
           if ("error" in parsed) {
-            return textResponse(renderLogin({ next: parsed.next, error: parsed.error, devReload }), 400, {
+            return textResponse(renderLogin({ next: parsed.next, error: parsed.error, devReload, ownerName: config.ownerName }), 400, {
               "Content-Type": "text/html; charset=utf-8",
             });
           }
@@ -451,6 +517,7 @@ export function startServer(
               next: parsed.next,
               error: "Too many failed attempts. Wait a few minutes and try again.",
               devReload,
+              ownerName: config.ownerName,
             }), 429, { "Content-Type": "text/html; charset=utf-8" });
           }
           if (verdict === "invalid") {
@@ -458,6 +525,7 @@ export function startServer(
               next: parsed.next,
               error: "That password did not match.",
               devReload,
+              ownerName: config.ownerName,
             }), 401, { "Content-Type": "text/html; charset=utf-8" });
           }
           return textResponse("", 303, {
@@ -546,7 +614,7 @@ export function startServer(
             return textResponse("", 303, { Location: `/demo-data?done=${done}` });
           }
           if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
-          return textResponse(await renderDemoData(context, url.searchParams.get("done"), pageOptions), 200, {
+          return textResponse(await renderDemoData(context, url.searchParams.get("done"), shellOptions()), 200, {
             "Content-Type": "text/html; charset=utf-8",
           });
         }
@@ -560,24 +628,38 @@ export function startServer(
               const status = await postCatchUp(catchUp, request);
               if (status !== 303) return textResponse("Invalid reply.", status);
             } catch {
-              return textResponse(renderCatchUpDown(pageOptions), 503, html);
+              return textResponse(renderCatchUpDown(shellOptions()), 503, html);
             }
             return textResponse("", 303, { Location: "/catch-up" });
           }
           if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
           listener.timeout(request, 60);
           try {
-            return textResponse(renderCatchUp(await catchUp.view(), pageOptions), 200, html);
+            return textResponse(renderCatchUp(await catchUp.view(), shellOptions()), 200, html);
           } catch {
             console.error("YNAB read failed.");
-            return textResponse(renderCatchUpDown(pageOptions), 503, html);
+            return textResponse(renderCatchUpDown(shellOptions()), 503, html);
           }
         }
 
         if (url.pathname === "/") {
           if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
-          return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), undefined, pageOptions), 200, {
-            "Content-Type": "text/html; charset=utf-8",
+          return inboxPage(200);
+        }
+
+        const about = url.pathname.match(/^\/chat\/about\/([a-f\d-]{36})$/);
+        if (about) {
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+          const card = inbox.card(personId, about[1]!);
+          if (!card) return textResponse("Check-in not found.", 404);
+          const session = browserSession(request);
+          const suggested = inbox.note(card)?.suggested;
+          const threadId = chat.openCard(card.id, session,
+            suggested ? `${card.text}\n\nI would file it under ${suggested}.` : card.text, checkInNotice(card.id).text);
+          return textResponse("", 303, {
+            Location: `/chat?thread=${threadId}#end`,
+            "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
           });
         }
 
@@ -608,9 +690,7 @@ export function startServer(
           if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
           const decision = await readBudgetReply(request);
           if (!decision) {
-            return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), budgetReply[1], pageOptions), 400, {
-              "Content-Type": "text/html; charset=utf-8",
-            });
+            return inboxPage(400, budgetReply[1]);
           }
           if (!inbox.answerBudget(personId, budgetReply[1], decision)) {
             return textResponse("Check-in not found.", 404);

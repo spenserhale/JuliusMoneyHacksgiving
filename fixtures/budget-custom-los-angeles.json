@@ -1,0 +1,18 @@
+{
+  "kind": "custom",
+  "currency": "USD",
+  "categories": [
+    { "id": "housing", "name": "Housing", "monthlyMinor": 210000 },
+    { "id": "electricity", "name": "Electricity", "monthlyMinor": 12500 },
+    { "id": "natural-gas", "name": "Natural gas", "monthlyMinor": 4500 },
+    { "id": "water-trash", "name": "Water and trash", "monthlyMinor": 7500 },
+    { "id": "internet", "name": "Internet", "monthlyMinor": 7500 },
+    { "id": "phone", "name": "Phone", "monthlyMinor": 6500 },
+    { "id": "groceries", "name": "Groceries", "monthlyMinor": 39000 },
+    { "id": "car-payment", "name": "Car payment", "monthlyMinor": 45000 },
+    { "id": "auto-insurance", "name": "Auto insurance", "monthlyMinor": 25000 },
+    { "id": "gasoline", "name": "Gasoline", "monthlyMinor": 28000 },
+    { "id": "car-maintenance", "name": "Car maintenance", "monthlyMinor": 10000 },
+    { "id": "healthcare", "name": "Healthcare", "monthlyMinor": 55000 }
+  ]
+}
