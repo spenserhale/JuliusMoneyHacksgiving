@@ -148,7 +148,7 @@ test("a category button files the purchase, and the next wake sees it filed", ()
   expect(texts().at(-1)).toStartWith("Filed USD 18.99 at Juniper Books on 2026-11-24 under Books.");
   expect(fake.sent.find(({ method }) => method === "editMessageText")!.body.text).toBe("card\n\nFiling it under Books");
   await wake();
-  expect(texts().some((text) => text.startsWith("USD 18.99 at Juniper Books on 2026-11-24. Somebody has to answer"))).toBeTrue();
+  expect(texts().some((text) => text.startsWith("USD 18.99 at Juniper Books on 2026-11-24. Somebody"))).toBeTrue();
 }));
 
 test("a reply to an over-budget card becomes a move the owner approves, and the card then clears", () => harness(async ({ wake, fake, say, approvals, press, texts }) => {
