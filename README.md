@@ -343,6 +343,8 @@ Open `/catch-up` while the local demo runs. Julius counts the charges with no ca
 
 Set `WEB_PUSH_ENABLED=true` and accept push alerts on the page. A wake sends at most one catch-up alert a day between 08:00 and 22:00, and one a week after three go unanswered. The alert names no payee or amount. Catch-up does not use Telegram. [Behavior](docs/specs/ynab-catch-up.md)
 
+Open `/demo-data` to start over, add a charge, skip to tomorrow, or send the day's alert. For a pure demo, do nothing: the built-in plan is what starts when no YNAB plan is set. To see the answers land in YNAB, make an empty plan in a separate YNAB account, put the settings below in a private `.env.ynab-demo`, and run `bun run demo:ynab`. `/demo-data` then offers to fill that plan with the same fictional charges. It changes a plan only when the plan is empty or every account in it is one Julius made.
+
 | Setting | Use |
 | --- | --- |
 | `YNAB_TOKEN`, `YNAB_PLAN_ID` | Read one live plan locally. Both are required. The date is then the real one. |

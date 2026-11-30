@@ -8,6 +8,7 @@
     "dev": "JULIUS_DEV_RELOAD=1 bun --watch src/server.ts",
     "start": "bun src/server.ts",
     "demo": "bun src/demo.ts",
+    "demo:ynab": "bun --env-file=.env.ynab-demo src/server.ts",
     "demo:web": "bun src/public-demo/server.ts",
     "build:public-demo": "bun --no-env-file src/public-demo/build.ts",
     "demo:setup": "bun src/setup.ts",

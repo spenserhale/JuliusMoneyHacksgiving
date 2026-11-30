@@ -126,12 +126,13 @@ export class CatchUp {
   private cached?: { at: number; key: string; backlog: Promise<YnabBacklog> };
   private flushing: Promise<unknown> = Promise.resolve();
 
-  constructor(path: string, private readonly source: CatchUpSource, private readonly today: () => string) {
+  constructor(path: string, private readonly source: CatchUpSource, private readonly calendar: () => string) {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     this.db = new Database(path, { strict: true });
     this.db.run("PRAGMA busy_timeout = 5000");
     this.db.run("PRAGMA journal_mode = WAL");
     this.db.run("PRAGMA synchronous = FULL");
+    this.db.run("CREATE TABLE IF NOT EXISTS catch_up_skipped_days (scope TEXT PRIMARY KEY NOT NULL, days INTEGER NOT NULL)");
     this.db.run("CREATE TABLE IF NOT EXISTS catch_up (scope TEXT PRIMARY KEY NOT NULL, since TEXT NOT NULL)");
     this.db.run(`
       CREATE TABLE IF NOT EXISTS catch_up_day (
@@ -162,6 +163,33 @@ export class CatchUp {
 
   private get scope(): string {
     return this.source.scope;
+  }
+
+  /** The calendar day, plus any days a demo skipped. */
+  today(): string {
+    const skipped = this.db.query<{ days: number }, [string]>("SELECT days FROM catch_up_skipped_days WHERE scope = ?").get(this.scope);
+    return skipped ? shiftDate(this.calendar(), skipped.days) : this.calendar();
+  }
+
+  /** Moves a demo to the next day. The page that calls this has checked that the plan is a demo. */
+  skipDay(): void {
+    this.db.query("INSERT INTO catch_up_skipped_days (scope, days) VALUES (?, 1) ON CONFLICT (scope) DO UPDATE SET days = days + 1").run(this.scope);
+  }
+
+  /** The plan changed outside of an answer. */
+  refresh(): void {
+    this.cached = undefined;
+  }
+
+  /** Forgets this plan's questions, answers, and unsent writes, so onboarding starts over. */
+  async startOver(): Promise<void> {
+    await this.flushing;
+    this.db.transaction(() => {
+      for (const table of ["catch_up", "catch_up_day", "catch_up_question", "catch_up_write", "catch_up_apart", "catch_up_skipped_days"]) {
+        this.db.query(`DELETE FROM ${table} WHERE scope = ?`).run(this.scope);
+      }
+    }).immediate();
+    this.cached = undefined;
   }
 
   get started(): string | undefined {
