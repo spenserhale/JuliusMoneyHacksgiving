@@ -15,6 +15,8 @@ Each Sprite runs the app and has its own Cloudflare Worker. Neither Worker has a
 
 **Sharing the demo Sprite.** A Sprite has one address and one HTTP service. `julius-front` holds port 8080. It sends `/web`, `/web/*`, and any request carrying the judge Worker's header to `julius-judge` on 8081, and everything else to `julius-app` on 8082. It adds no access of its own. The judge demo still answers 403 without its secret, and the app still asks for its password. During a cold start it waits up to 10 seconds for a service that refuses the connection. It repeats nothing that may already have been handled.
 
+**Updating the demo app.** Sprites will not restart `julius-app` while `julius-front` needs it. `sprite-env services signal julius-app TERM` and then `sprite-env services start julius-app` replaces the app and leaves the judge demo running. `sprite file push` cannot enter `/home/sprite`, so code arrives as a tar stream through `sprite exec`.
+
 **The demo household** has the same purchases, categories, and renewals every month. A day reads the same each time and shows nothing from a later day. Dining ends most months over. No account stands behind it, and setting a Box register or YNAB connector with it is refused.
 
 **A plan without Box.** A Sprite with a YNAB connector and no Box register uses the plan alone. `YNAB_SCHEDULE_IDS` names scheduled transactions to treat as renewals. Without it there are none.
