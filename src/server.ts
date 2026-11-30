@@ -3,6 +3,8 @@ import { budgetCheckIns, selectDueRenewalCheckIns } from "@julius-money/core";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { assistantProviders, chatFacts, createAssistant } from "./assistant";
 import { CatchUp, createCatchUpSource } from "./catch-up";
+import { createDemoData } from "./demo-data";
+import { postDemoData, renderDemoData } from "./demo-data-page";
 import { postCatchUp, renderCatchUp, renderCatchUpDown } from "./catch-up-page";
 import { AppAuth, readLoginPost, renderLogin, safeNextPath } from "./auth";
 import { createRegisterSource, type Register, type RegisterSource } from "./box";
@@ -86,6 +88,7 @@ export function startServer(
   const catchUp = config.catchUp
     ? new CatchUp(config.statePath, createCatchUpSource(config.catchUp, config.statePath), config.today)
     : undefined;
+  const demoData = config.catchUp && createDemoData(config.catchUp, config.statePath, config.today);
   const devReload = config.mode === "local" && Boolean(options?.devReload);
   const bootId = randomUUID();
   const devClients = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -119,15 +122,18 @@ export function startServer(
     return prompts.filter(({ kind }) => kind !== "uncategorized" && kind !== "stale");
   }
 
-  async function pingForCatchUp(): Promise<void> {
+  async function pingForCatchUp(quietHours = true): Promise<boolean> {
     const hour = config.hour();
-    if (!catchUp || !push || push.count() === 0 || hour < 8 || hour >= 22) return;
+    if (!catchUp || !push || push.count() === 0 || (quietHours && (hour < 8 || hour >= 22))) return false;
     try {
       const claim = await catchUp.claimPing();
-      if (claim && !await pingCatchUp(push, inbox.openCards(personId).length, pushFetch)) catchUp.releasePing(claim);
+      if (!claim) return false;
+      if (await pingCatchUp(push, inbox.openCards(personId).length, pushFetch)) return true;
+      catchUp.releasePing(claim);
     } catch {
       console.error("Catch-up ping failed. The question is still open.");
     }
+    return false;
   }
 
   // Process snapshots in read order, even if scheduler requests overlap.
@@ -524,6 +530,21 @@ export function startServer(
           return Response.json({ ok: true, ...result }, { headers: responseHeaders });
         }
 
+        if (url.pathname === "/demo-data" && catchUp && demoData) {
+          const context = { demo: demoData, catchUp, ping: () => pingForCatchUp(false) };
+          // Filling a plan is several YNAB requests in a row.
+          listener.timeout(request, 120);
+          if (request.method === "POST") {
+            if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+            const done = await postDemoData(context, request);
+            return textResponse("", 303, { Location: `/demo-data?done=${done}` });
+          }
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
+          return textResponse(await renderDemoData(context, url.searchParams.get("done"), pageOptions), 200, {
+            "Content-Type": "text/html; charset=utf-8",
+          });
+        }
+
         if (url.pathname === "/catch-up" && catchUp) {
           const html = { "Content-Type": "text/html; charset=utf-8" };
           if (request.method === "POST") {
@@ -611,6 +632,7 @@ export function startServer(
   } catch (error) {
     push?.close();
     catchUp?.close();
+    demoData?.close?.();
     chat.close();
     inbox.close();
     throw error;
@@ -635,6 +657,7 @@ export function startServer(
       await Promise.allSettled(activeWakes);
       push?.close();
       catchUp?.close();
+      demoData?.close?.();
       chat.close();
       inbox.close();
     },

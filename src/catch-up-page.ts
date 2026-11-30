@@ -115,7 +115,10 @@ function body(view: CatchUpView): string {
   if (view.kind === "welcome") {
     const label: Record<ScopeChoice, string> = { month: "This month", quarter: "This month and the two before", all: "Everything" };
     const all = view.choices.find(({ choice }) => choice === "all")!;
-    if (!all.charges) return `<ul><li><p class="ask">I read every line. Nothing to file. I'm finished.</p></li></ul>`;
+    if (!all.charges) {
+      return `<ul><li><p class="ask">I read every line. Nothing to file. I'm finished.</p>
+        ${view.writes ? '<p class="notice">Just trying Julius out? <a href="/demo-data">Fill an empty plan with sample charges</a>.</p>' : ""}</li></ul>`;
+    }
     return `<ul><li>
       <p class="ask">I counted ${plural(all.charges, "charge")} at ${plural(all.merchants, "merchant")} with no category, or one nobody approved. We're not doing that in one sitting. A few questions a day. How far back do I go?</p>
       <form method="post" action="/catch-up"><input type="hidden" name="action" value="start"><div class="choices">
@@ -140,7 +143,7 @@ function leftInYnab({ deposits, splits }: CatchUpView["leftInYnab"]): string {
   return items.length ? `<p class="muted section-note left-in-ynab">${items.join(" and ")} with no category can only be handled in YNAB.</p>` : "";
 }
 
-function page(content: string, { signedIn, pushEnabled, devReload }: PageOptions, note = ""): string {
+function page(content: string, { signedIn, pushEnabled, devReload }: PageOptions, note = "", demoLink = false): string {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -157,6 +160,7 @@ ${inboxStyles}${styles}  </style>
       <nav>
         <a href="/">Inbox</a>
         <a href="/chat">Chat</a>
+        ${demoLink ? '<a href="/demo-data">Demo data</a>' : ""}
         ${signedIn ? '<form class="logout" method="post" action="/logout"><button class="link-btn" type="submit">Sign out</button></form>' : ""}
       </nav>
       ${note ? `<p class="notice">${note}</p>` : ""}
@@ -179,7 +183,7 @@ export function renderCatchUp(view: CatchUpView, options: PageOptions): string {
       <p>${escapeHtml(states[answered.state](answered))}</p>
       ${answered.state === "changed" ? "" : action("undo", "Undo", answered.id)}
     </li>`).join("")}</ul></section>` : ""}
-    ${leftInYnab(view.leftInYnab)}`, options, note);
+    ${leftInYnab(view.leftInYnab)}`, options, note, view.demo || view.writes);
 }
 
 export function renderCatchUpDown(options: PageOptions): string {

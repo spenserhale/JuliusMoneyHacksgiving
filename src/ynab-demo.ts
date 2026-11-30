@@ -4,6 +4,8 @@ import { dirname } from "node:path";
 import type { YnabFetch, YnabWriteFetch } from "@julius-money/ynab";
 import plan from "../fixtures/ynab-demo.json";
 
+/** The day the fixture is written for. */
+export const fixtureDay = "2026-11-25";
 export const demoPlanId = "00000000-0000-4000-8000-00000000d3a0";
 
 interface Edit { id: string; category_id: string | null; approved: boolean }
@@ -16,11 +18,25 @@ const respond = (status: number, data: unknown) => ({
  * A fictional YNAB plan inside this process. It answers the requests Julius makes, including the one that
  * files a category, so the demo runs the real path without an account. Edits persist in SQLite.
  */
-export function createDemoYnab(path: string): { fetch: YnabFetch; patch: YnabWriteFetch; close(): void } {
+export function createDemoYnab(path: string): {
+  fetch: YnabFetch;
+  patch: YnabWriteFetch;
+  add(charge: { payee: string; cents: number; date: string; categoryId: string | null }): void;
+  /** Drops added charges and puts every fixture charge back. */
+  reset(): void;
+  count(): number;
+  close(): void;
+} {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const db = new Database(path, { strict: true });
   db.run("PRAGMA busy_timeout = 5000");
   db.run("CREATE TABLE IF NOT EXISTS demo_ynab (id TEXT PRIMARY KEY NOT NULL, category_id TEXT, approved INTEGER NOT NULL)");
+
+  db.run(`
+    CREATE TABLE IF NOT EXISTS demo_ynab_added (
+      n INTEGER PRIMARY KEY, date TEXT NOT NULL, payee TEXT NOT NULL, cents INTEGER NOT NULL, category_id TEXT
+    )
+  `);
 
   const groups = plan.groups.map(({ id, name, internal, categories }) => ({
     id, name, internal, hidden: false, deleted: false,
@@ -37,8 +53,15 @@ export function createDemoYnab(path: string): { fetch: YnabFetch; patch: YnabWri
     const edits = new Map(db.query<{ id: string; category_id: string | null; approved: number }, []>(
       "SELECT id, category_id, approved FROM demo_ynab",
     ).all().map((row) => [row.id, row]));
-    return plan.transactions.map(([date, payee, cents, categoryId, approved, account, transfer], index) => {
-      const id = `demo-${index}`;
+    const added = db.query<{ n: number; date: string; payee: string; cents: number; category_id: string | null }, []>(
+      "SELECT n, date, payee, cents, category_id FROM demo_ynab_added ORDER BY n",
+    ).all();
+    return [
+      ...plan.transactions.map((row, index) => ({ id: `demo-${index}`, row })),
+      ...added.map(({ n, date, payee, cents, category_id }) => ({
+        id: `demo-added-${n}`, row: [date, payee, -cents, category_id, false, "visa", null] as typeof plan.transactions[number],
+      })),
+    ].map(({ id, row: [date, payee, cents, categoryId, approved, account, transfer] }) => {
       const edit = edits.get(id);
       return {
         id, date: date as string, payee_name: payee, amount: (cents as number) * 10,
@@ -85,6 +108,17 @@ export function createDemoYnab(path: string): { fetch: YnabFetch; patch: YnabWri
       const ids = new Set(edits.map(({ id }) => id));
       return respond(200, { transaction_ids: [...ids], transactions: transactions().filter(({ id }) => ids.has(id)) });
     },
+    add({ payee, cents, date, categoryId }) {
+      if (categoryId !== null && !fileable.has(categoryId)) throw new Error("Unknown category");
+      db.query("INSERT INTO demo_ynab_added (date, payee, cents, category_id) VALUES (?, ?, ?, ?)").run(date, payee, cents, categoryId);
+    },
+    reset() {
+      db.transaction(() => {
+        db.run("DELETE FROM demo_ynab");
+        db.run("DELETE FROM demo_ynab_added");
+      }).immediate();
+    },
+    count: () => transactions().length,
     close: () => db.close(),
   };
 }
