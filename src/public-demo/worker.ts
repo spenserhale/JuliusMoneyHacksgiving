@@ -15,7 +15,7 @@ interface Env {
   JUDGE_PROXY_SECRET?: string;
 }
 
-const assetPaths = new Set(["/", "/demo.css", "/face.css", "/demo.js", "/landing.js", "/julius.png", "/favicon.png"]);
+const assetPaths = new Set(["/", "/demo.css", "/clips.css", "/face.css", "/demo.js", "/landing.js", "/julius.png", "/julius-pleased.svg", "/favicon.png"]);
 const proxyMethods = new Map([["/web", "GET"], ["/web/", "GET"], ["/web/login", "POST"], ["/web/chat", "POST"]]);
 const securityHeaders = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",

@@ -1,5 +1,8 @@
 import type { budgetCheckIns, BudgetSnapshot } from "@julius-money/core";
-import { budgetLabels, escapeHtml } from "../page";
+import { demoName } from "../demo-person";
+import { budgetLabels, docsUrl, escapeHtml } from "../page";
+
+const footer = `<footer class="landing-footer wrap"><a class="brand" href="https://julius.money/">Julius Money</a><a href="${docsUrl}">Documentation <span aria-hidden="true">↗</span></a></footer>`;
 
 type Renewal = { key: string; text: string };
 type BudgetPrompt = ReturnType<typeof budgetCheckIns>[number];
@@ -51,8 +54,8 @@ export function renderWebGate(error?: string, chatAvailable = true): string {
     <header class="intro">
       <div>
         <p class="kicker">Web demo</p>
-        <h1>${chatAvailable ? "Ask Julius." : "Try the check-ins."}</h1>
-        <p class="lede">Enter the shared password to try the check-ins${chatAvailable ? " and ask a question" : " for a fictional household"}. Your choices still stay in this browser, and you can reset them inside the demo.</p>
+        <h1>Welcome, ${demoName}.</h1>
+        <p class="lede">You are trying Julius as ${demoName}, a fictional person. Enter the shared password to try the check-ins${chatAvailable ? " and ask a question" : ""}. Your choices stay in this browser, and you can reset them inside the demo.</p>
       </div>
       <img src="/julius.png" alt="" width="256" height="256">
     </header>
@@ -63,6 +66,7 @@ export function renderWebGate(error?: string, chatAvailable = true): string {
       <button type="submit">Open the demo</button>
     </form>
   </main>
+  ${footer}
 </body>
 </html>`;
 }
@@ -77,7 +81,7 @@ export function renderWebDemo(
   const canonical = "https://hacksgiving.julius.money/web";
   const fixture = state.mode === "fixture";
   const description = fixture
-    ? "Try Julius Money’s renewal and budget check-ins with a fictional household."
+    ? `Try Julius Money’s renewal and budget check-ins as ${demoName}, a fictional person.`
     : "Try Julius Money with the builder’s demo register. Ask a question and answer his check-ins.";
   const date = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" })
     .format(new Date(`${sampleDate}T00:00:00Z`));
@@ -122,12 +126,12 @@ export function renderWebDemo(
     <header class="intro intro-chat">
       <div>
         <p class="kicker">${state.mode === "hosted" ? "Hosted demo · No account needed"
-          : fixture ? "Web demo · Fictional household" : "Local preview · Fictional household"}</p>
-        <h1>${fixture ? "Try the check-ins." : "Ask Julius."}</h1>
+          : fixture ? "Web demo · Fictional person" : "Local preview · Fictional person"}</p>
+        <h1>Welcome, ${demoName}.</h1>
         <p class="lede">${state.mode === "hosted"
-          ? "Try the builder’s demo household, powered by his Box register and Ollama subscription. Ask about the spending. Answer a check-in."
-          : fixture ? "Review a fictional household’s renewals and spending. Choose how you’d answer each check-in."
-            : "Try the bundled fictional register. Ask about the spending, or answer a check-in below."} Your check-in choices stay in this browser.</p>
+          ? "You are trying Julius as a fictional person, on the builder’s Box register and Ollama subscription. Ask about the spending. Answer a check-in."
+          : fixture ? "Review the renewals and spending. Choose how you’d answer each check-in."
+            : "Julius reads the bundled fictional register. Ask about the spending, or answer a check-in below."} Your check-in choices stay in this browser.</p>
       </div>
     </header>
     <div class="inbox-toolbar">
@@ -150,7 +154,7 @@ export function renderWebDemo(
         <label for="question">Your question</label>
         <textarea id="question" name="question" rows="3" maxlength="1000" required placeholder="Where am I over budget?">${escapeHtml(state.question ?? "")}</textarea>
         <button type="submit">Ask Julius</button>
-        <p class="demo-assumptions">This question is sent to the host’s Ollama model. Ask about the demo household.</p>
+        <p class="demo-assumptions">This question is sent to the host’s Ollama model. Ask about ${demoName}’s budget.</p>
       </form>` : !state.error ? `<div class="chat-reply"><p>Live replies are not connected in this preview. You can still try the check-ins below.</p><a href="https://github.com/spenserhale/JuliusMoneyHacksgiving#two-minute-local-demo">Run your own demo</a></div>` : ""}
     </section>
     <noscript><p>Enable JavaScript to answer the sample check-ins.</p></noscript>
@@ -165,6 +169,7 @@ export function renderWebDemo(
       </section>
     </div>
   </main>
+  ${footer}
 </body>
 </html>`;
 }

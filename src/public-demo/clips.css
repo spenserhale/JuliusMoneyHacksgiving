@@ -1,0 +1,304 @@
+/*
+ * Looping chat clips for the homepage stories, after https://stepshots.com/css-feature-clips.
+ * One 14-second timeline: 4% the register arrives, 20% Julius asks, 46% you type, 59% you send,
+ * 63% he checks, 74% he answers, 96% everything fades for the loop. Percentages match data-cues.
+ * Base styles are the last frame, so anything that leaves has opacity 0 here. Sizes are em or cqw so
+ * a clip scales like a video. Colors and shapes copy the chat in src/chat.ts.
+ */
+.clip {
+  --forest: #35543f; --stage: #1f3426; --stage-ink: #f4efe3; --chat-paper: #f6f2e9; --chat-rule: #ded7ca;
+  --chat-sage: #e4efe3; --chat-copper: #ae5c26;
+  --serif: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --t: 14s;
+  min-width: 0; margin: 0;
+}
+.clip-view { container-type: inline-size; }
+.clip-app {
+  position: relative; display: grid; grid-template-columns: 14.2em minmax(0, 1fr);
+  height: 28.6em; font: 2.2cqw/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  color: #25251e; background: var(--chat-paper); border: .14em solid var(--pine); border-radius: 1.6em; box-shadow: .4em .4em 0 var(--pine);
+}
+.clip-app p { overflow-wrap: normal; }
+:where(.clip-app) :where(p, ul) { margin: 0; padding: 0; }
+
+/* Stage */
+.clip-rail {
+  display: flex; flex-direction: column; align-items: center; min-height: 0; padding: 1em; color: var(--stage-ink);
+  background: radial-gradient(circle at 50% 24%, rgba(230, 157, 107, .24), transparent 54%), radial-gradient(circle at 50% 86%, rgba(53, 84, 63, .5), transparent 60%), var(--stage);
+  border-radius: 1.4em 0 0 1.4em;
+}
+.clip-bar-top { width: 100%; }
+.clip-bar-top b { font: 600 1.12em/1.1 var(--serif); color: #fffdfa; }
+.clip-views { display: grid; gap: .2em; width: 100%; margin-top: .85em !important; }
+.clip-views span { display: flex; align-items: center; justify-content: space-between; padding: .3em .75em; border-radius: .7em; color: rgba(244, 239, 227, .86); font-size: .84em; font-weight: 600; }
+.clip-views .clip-current { color: #243b2c; background: var(--chat-paper); }
+.clip-views b { min-width: 1.5em; padding: 0 .35em; border-radius: 1em; text-align: center; color: #fffdfa; background: #c9713a; font-size: .84em; }
+.clip-goals .clip-views { display: none; }
+.clip-arch { position: relative; flex: none; width: 8em; height: 8em; margin: 1.2em 0 .95em; padding: .35em; border-radius: 50%; background: var(--chat-paper); box-shadow: 0 .9em 2em rgba(0, 0, 0, .36), 0 0 0 .25em rgba(246, 242, 233, .08); }
+.clip-arch julius-face { --julius-size: 100%; display: block; width: 100%; height: 100%; }
+.clip-arch img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.clip-ring { position: absolute; inset: -.5em; border: .1em solid rgba(246, 242, 233, .18); border-radius: 50%; }
+.clip-mood { display: flex; align-items: center; gap: .5em; max-width: 100%; padding: .45em .7em; border: 1px solid rgba(246, 242, 233, .2); border-radius: .85em; background: rgba(255, 253, 250, .1); color: #fffdfa; font-size: .69em; font-weight: 600; white-space: nowrap; }
+.clip-labels, .clip-swap { display: inline-grid; }
+.clip-labels > *, .clip-swap > * { grid-area: 1 / 1; }
+.clip-labels { justify-items: start; }
+.clip-waves { display: inline-flex; gap: .2em; height: .9em; }
+.clip-waves i { width: .2em; height: 100%; border-radius: 1em; background: #9ad19c; transform: scaleY(.35); }
+
+/* Register slip, laid over the stage */
+.clip-slip {
+  position: absolute; z-index: 2; left: -.75em; bottom: -.9em; width: 14.4em; padding: .75em .95em .85em;
+  background: #fffdfa; border: 1px solid #b9c9bb; border-top: .22em solid var(--chat-copper);
+  box-shadow: 0 .35em 1.2em rgba(16, 45, 40, .28); transform: rotate(-1.4deg);
+}
+.clip-slip-title { color: var(--muted); font-size: .66em; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; }
+.clip-slip ul { display: grid; gap: .28em; margin-top: .4em; list-style: none; }
+.clip-slip li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0 .6em; font-size: .8em; }
+.clip-slip li > :nth-child(2) { justify-items: end; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.clip-total { margin-top: .15em; padding-top: .35em; border-top: 1px dashed var(--chat-rule); font-weight: 750; }
+.clip-check { color: #3f7a4d; font-style: normal; font-weight: 800; }
+.clip-bar { grid-column: 1 / -1; width: 100%; height: .42em; margin: .18em 0 .15em; border-radius: 1em; overflow: hidden; }
+.clip-bar rect { transform-box: fill-box; transform-origin: left; }
+.clip-track { fill: #e7e2d5; }
+.clip-kept { fill: var(--forest); }
+.clip-moved { fill: #8fb396; transform: scaleX(0); }
+.clip-over { fill: #8fb396; }
+.clip-before { opacity: 0; }
+
+/* Conversation */
+.clip-canvas { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 0 1.4em 1.4em 0; background: radial-gradient(circle at 85% 6%, rgba(53, 84, 63, .06), transparent 44%), var(--chat-paper); }
+.clip-head { display: flex; align-items: center; justify-content: space-between; padding: .65em 1.3em; border-bottom: 1px solid var(--chat-rule); }
+.clip-head b { font: 500 1.15em/1.2 var(--serif); }
+.clip-thread { position: relative; flex: 1; display: flex; flex-direction: column; gap: .8em; min-height: 0; padding: 1.1em 1.3em; }
+.clip-empty { position: absolute; inset: 0; display: grid; align-content: center; justify-items: center; gap: .3em; padding: 0 3em; text-align: center; opacity: 0; }
+.clip-empty b { font: 500 1.9em/1.15 var(--serif); color: #243b2c; }
+.clip-empty span { max-width: 24em; color: #5c5b50; font-size: .9em; }
+.clip-julius { padding: .75em 1.1em; background: #fffdfa; border: 1px solid rgba(222, 215, 202, .85); border-radius: 1.1em; box-shadow: 0 .3em 1.1em rgba(37, 37, 30, .05); line-height: 1.6; }
+.clip-you { align-self: flex-end; max-width: 85%; padding: .6em 1.05em; color: #1d3326; background: var(--chat-sage); border: 1px solid #c5dcc3; border-radius: 1.3em 1.3em .3em 1.3em; }
+.clip-answer { display: grid; justify-items: start; }
+.clip-answer > * { grid-area: 1 / 1; }
+.clip-answer > .in-74 { justify-self: stretch; }
+.clip-thinking { display: inline-flex; align-items: center; gap: .3em; color: #5c5b50; opacity: 0; }
+.clip-thinking i { width: .4em; height: .4em; border-radius: 50%; background: var(--chat-copper); }
+.clip-thinking span { margin-left: .35em; font-size: .9em; }
+.clip-composer { display: flex; align-items: center; gap: .6em; margin: 0 1.2em 1.1em; padding: .42em .45em .42em 1.1em; background: #fffdfa; border: .1em solid #cfc6b6; border-radius: 1.4em; box-shadow: 0 .6em 1.8em rgba(37, 37, 30, .09); }
+.clip-composer p { flex: 1; display: grid; min-width: 0; }
+.clip-composer p > span { grid-area: 1 / 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clip-placeholder { color: #757469; }
+.clip-typed { justify-self: start; opacity: 0; }
+.clip-send { display: grid; place-items: center; flex: none; width: 2.5em; height: 2.5em; border-radius: 50%; background: var(--forest); color: #fffdfa; }
+.clip-send svg { width: 1.1em; height: 1.1em; }
+.clip-push { position: absolute; z-index: 3; top: 1em; right: 1em; display: flex; align-items: center; gap: .75em; width: 23em; padding: .7em .9em; border: 1px solid rgba(16, 45, 40, .14); border-radius: 1.1em; background: #fffdfa; box-shadow: 0 .9em 2.4em rgba(16, 45, 40, .26); opacity: 0; }
+.clip-push img { flex: none; width: 2.5em; height: 2.5em; border-radius: .6em; background: var(--chat-paper); }
+.clip-push p { display: grid; font-size: .84em; line-height: 1.4; }
+.clip-cursor { --send-x: 93.5%; --send-y: 89.5%; --push-x: 90%; --push-y: 17%; position: absolute; z-index: 4; left: var(--send-x); top: var(--send-y); width: 1.5em; height: 1.5em; opacity: 0; }
+.clip-cursor svg { display: block; width: 100%; height: 100%; fill: #14211b; stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; filter: drop-shadow(0 .1em .15em rgba(0, 0, 0, .3)); }
+.clip figcaption { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 44px; margin-top: 1.1rem; padding-left: .2rem; color: #3f5b49; font-size: .8rem; }
+.clip figcaption button { flex: none; padding: .3rem .8rem; font-size: .8rem; }
+
+@media (max-width: 40rem) {
+  .clip { width: 100%; max-width: 26rem; margin-inline: auto; }
+  .clip-app { display: flex; flex-direction: column; height: 47em; font-size: 4cqw; }
+  .clip-bar-top { visibility: hidden; }
+  .clip-views, .clip-goals .clip-views { position: absolute; top: .7em; left: .8em; display: flex; gap: .1em; width: auto; margin: 0 !important; padding: .15em; border-radius: 2em; background: rgba(0, 0, 0, .22); }
+  .clip-views span { gap: .4em; padding: .25em .8em; border-radius: 2em; font-size: .86em; }
+  .clip-rail { position: relative; padding: .9em 1em 1em; border-radius: 1.4em 1.4em 0 0; }
+  .clip-arch { width: 6.6em; height: 6.6em; margin: .4em 0 .8em; }
+  .clip-slip { position: static; width: auto; margin: 1em 1.1em 0; }
+  .clip-canvas { flex: 1; border-radius: 0 0 1.4em 1.4em; background: none; }
+  .clip-head { display: none; }
+  .clip-thread { gap: .7em; padding: 1em 1.1em .6em; }
+  .clip-empty { padding: 0 1.5em; }
+  .clip-julius { line-height: 1.5; }
+  .clip-goals .clip-slip ul { grid-template-columns: 1fr 1fr; column-gap: 1.2em; }
+  .clip-push { right: .7em; left: .7em; top: .7em; width: auto; }
+  .clip-data { --scroll-1: -2em; --scroll-2: -5em; }
+  .clip-cursor { --send-x: 89%; --send-y: 93.5%; --push-x: 82%; --push-y: 8%; width: 1.7em; height: 1.7em; border-radius: 50%; background: rgba(16, 45, 40, .28); box-shadow: 0 0 0 .12em rgba(255, 255, 255, .7); }
+  .clip-cursor svg { display: none; }
+}
+
+/* Motion */
+.in-4, .in-7, .in-10, .in-13, .in-16, .in-19, .in-20, .in-26, .in-32, .in-61, .in-74 { animation: var(--t) cubic-bezier(.22, 1, .36, 1) infinite; }
+.in-4 { animation-name: clip-in-4; }
+.in-7 { animation-name: clip-in-7; }
+.in-10 { animation-name: clip-in-10; }
+.in-13 { animation-name: clip-in-13; }
+.in-16 { animation-name: clip-in-16; }
+.in-19 { animation-name: clip-in-19; }
+.in-20 { animation-name: clip-in-20; }
+.in-26 { animation-name: clip-in-26; }
+.in-32 { animation-name: clip-in-32; }
+.in-61 { animation-name: clip-in-61; }
+.in-74 { animation-name: clip-in-74; }
+@keyframes clip-in-4 { 0%, 4% { opacity: 0; translate: 0 .7em; } 7%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-7 { 0%, 7% { opacity: 0; translate: 0 .7em; } 10%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-10 { 0%, 10% { opacity: 0; translate: 0 .7em; } 13%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-13 { 0%, 13% { opacity: 0; translate: 0 .7em; } 16%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-16 { 0%, 16% { opacity: 0; translate: 0 .7em; } 19%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-19 { 0%, 19% { opacity: 0; translate: 0 .7em; } 22%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-20 { 0%, 20% { opacity: 0; translate: 0 .7em; } 23%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-26 { 0%, 26% { opacity: 0; translate: 0 .7em; } 29%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-32 { 0%, 32% { opacity: 0; translate: 0 .7em; } 35%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-61 { 0%, 61% { opacity: 0; translate: 0 .7em; } 63%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-74 { 0%, 74% { opacity: 0; translate: 0 .7em; } 76%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+
+/* Labels swap instantly. Two labels mid-fade smear. */
+.w-0-20, .w-0-46, .w-20-46, .w-20-100, .w-46-60, .w-60-74 { animation: var(--t) step-end infinite; }
+.w-0-20, .w-46-60, .w-60-74 { opacity: 0; }
+.w-0-20 { animation-name: clip-w-0-20; }
+.w-0-46 { animation-name: clip-w-0-46; }
+.w-20-46 { animation-name: clip-w-20-46; }
+.w-20-100 { animation-name: clip-w-20-100; }
+.w-46-60 { animation-name: clip-w-46-60; }
+.w-60-74 { animation-name: clip-w-60-74; }
+@keyframes clip-w-0-20 { 0% { opacity: 1; } 20%, 100% { opacity: 0; } }
+@keyframes clip-w-0-46 { 0% { opacity: 1; } 46% { opacity: 0; } 74%, 100% { opacity: 1; } }
+@keyframes clip-w-20-46 { 0% { opacity: 0; } 20% { opacity: 1; } 46% { opacity: 0; } 74%, 100% { opacity: 1; } }
+@keyframes clip-w-20-100 { 0% { opacity: 0; } 20%, 100% { opacity: 1; } }
+@keyframes clip-w-46-60 { 0% { opacity: 0; } 46% { opacity: 1; } 60%, 100% { opacity: 0; } }
+@keyframes clip-w-60-74 { 0% { opacity: 0; } 60% { opacity: 1; } 74%, 100% { opacity: 0; } }
+
+.clip-empty { animation: clip-empty var(--t) ease infinite; }
+@keyframes clip-empty { 0% { opacity: 0; } 2%, 17% { opacity: 1; } 19%, 100% { opacity: 0; } }
+.clip-push { animation: clip-push var(--t) cubic-bezier(.22, 1, .36, 1) infinite; }
+@keyframes clip-push { 0%, 4% { opacity: 0; translate: 0 -1.6em; } 7%, 15% { opacity: 1; translate: 0 0; scale: 1; } 15.8% { scale: .97; } 17% { opacity: 1; scale: 1; translate: 0 0; } 19%, 100% { opacity: 0; translate: 0 -.6em; } }
+
+.clip-placeholder { animation: clip-placeholder var(--t) step-end infinite; }
+@keyframes clip-placeholder { 0% { opacity: 1; } 46% { opacity: 0; } 60%, 100% { opacity: 1; } }
+.clip-typed { animation: clip-typed var(--t) infinite; }
+@keyframes clip-typed {
+  0%, 45.9% { opacity: 0; clip-path: inset(0 100% 0 0); }
+  46% { opacity: 1; clip-path: inset(0 100% 0 0); animation-timing-function: steps(22); }
+  57%, 59.9% { opacity: 1; clip-path: inset(0); }
+  60%, 100% { opacity: 0; clip-path: inset(0); }
+}
+.clip-composer { animation: clip-focus var(--t) ease infinite; }
+@keyframes clip-focus { 0%, 43% { border-color: #cfc6b6; } 45%, 59% { border-color: var(--chat-copper); } 62%, 100% { border-color: #cfc6b6; } }
+.clip-send { animation: clip-send var(--t) ease infinite; }
+@keyframes clip-send { 0%, 58.5% { scale: 1; } 59.4% { scale: .84; } 61%, 100% { scale: 1; } }
+.clip-thinking { animation: clip-thinking var(--t) ease infinite; }
+@keyframes clip-thinking { 0%, 63% { opacity: 0; } 65%, 73% { opacity: 1; } 74%, 100% { opacity: 0; } }
+.clip-thinking i { animation: clip-dot 1.1s ease-in-out infinite; }
+.clip-thinking i:nth-child(2) { animation-delay: .16s; }
+.clip-thinking i:nth-child(3) { animation-delay: .32s; }
+@keyframes clip-dot { 0%, 80%, 100% { translate: 0 0; opacity: .35; } 40% { translate: 0 -.3em; opacity: 1; } }
+
+.clip-ring { animation: clip-ring var(--t) ease infinite; }
+@keyframes clip-ring { 0%, 45% { border-color: rgba(246, 242, 233, .18); scale: 1; } 48%, 56%, 64%, 72% { border-color: #e69d6b; scale: 1; } 52%, 60%, 68% { border-color: #e69d6b; scale: 1.05; } 75%, 100% { border-color: rgba(246, 242, 233, .18); scale: 1; } }
+.clip-waves i { animation: clip-wave .95s ease-in-out infinite; }
+.clip-waves i:nth-child(2) { animation-delay: .15s; }
+.clip-waves i:nth-child(3) { animation-delay: .3s; }
+@keyframes clip-wave { 0%, 100% { transform: scaleY(.35); } 50% { transform: scaleY(1); } }
+
+.clip-before { animation: clip-before var(--t) step-end infinite; }
+.clip-after { animation: clip-after var(--t) step-end infinite; }
+@keyframes clip-before { 0% { opacity: 1; } 75%, 100% { opacity: 0; } }
+@keyframes clip-after { 0% { opacity: 0; } 75%, 100% { opacity: 1; } }
+.clip-kept { animation: clip-kept var(--t) ease-out infinite; }
+.clip-over { animation: clip-over var(--t) ease-out infinite; }
+.clip-moved { animation: clip-moved var(--t) ease-in-out infinite; }
+@keyframes clip-kept { 0%, 5% { scale: 0 1; } 12%, 100% { scale: 1 1; } }
+@keyframes clip-over { 0%, 12% { scale: 0 1; fill: var(--chat-copper); } 18%, 75% { scale: 1 1; fill: var(--chat-copper); } 80%, 100% { scale: 1 1; fill: #8fb396; } }
+@keyframes clip-moved { 0%, 12% { transform: scaleX(0); fill: var(--forest); } 18%, 75% { transform: scaleX(1); fill: var(--forest); } 81%, 100% { transform: scaleX(0); fill: var(--chat-copper); } }
+
+/* The cursor taps the notification when there is one, then Send. */
+.clip-cursor { animation: clip-cursor var(--t) ease-in-out infinite; }
+.clip-delivery .clip-cursor { animation-name: clip-cursor-push; }
+@keyframes clip-cursor {
+  0%, 40% { opacity: 0; left: 70%; top: 70%; } 42% { opacity: 1; left: 70%; top: 70%; } 45%, 56% { opacity: 1; left: 66%; top: var(--send-y); }
+  58.5% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 59.4% { scale: .8; } 60.5%, 63% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 66%, 100% { opacity: 0; left: var(--send-x); top: var(--send-y); }
+}
+@keyframes clip-cursor-push {
+  0%, 6% { opacity: 0; left: 55%; top: 55%; } 8% { opacity: 1; left: 55%; top: 55%; } 13%, 15% { opacity: 1; left: var(--push-x); top: var(--push-y); scale: 1; } 15.8% { scale: .8; } 17% { opacity: 1; left: var(--push-x); top: var(--push-y); scale: 1; }
+  20% { opacity: 0; left: var(--push-x); top: var(--push-y); } 40% { opacity: 0; left: 70%; top: 70%; } 42% { opacity: 1; left: 70%; top: 70%; } 45%, 56% { opacity: 1; left: 66%; top: var(--send-y); }
+  58.5% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 59.4% { scale: .8; } 60.5%, 63% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 66%, 100% { opacity: 0; left: var(--send-x); top: var(--send-y); }
+}
+
+/* View data: you ask first, so this clip has its own 18-second timeline. The answer scrolls like the chat does. */
+.clip-data { --t: 18s; --scroll-1: -9em; --scroll-2: -19.8em; }
+.clip-data .clip-thread { overflow: hidden; }
+.clip-data .clip-scroll { display: flex; flex-direction: column; gap: .8em; translate: 0 var(--scroll-2); animation: data-scroll var(--t) cubic-bezier(.22, 1, .36, 1) infinite; }
+.clip-data .clip-rich { justify-self: stretch; animation: data-rich var(--t) ease infinite; }
+.clip-data .clip-empty { animation-name: data-empty; }
+.clip-data .in-61 { animation-name: data-you; }
+.clip-data .clip-typed { animation-name: data-typed; }
+.clip-data .clip-placeholder { animation-name: data-placeholder; }
+.clip-data .clip-composer { animation-name: data-focus; }
+.clip-data .clip-send { animation-name: data-send; }
+.clip-data .clip-thinking { animation-name: data-thinking; }
+.clip-data .clip-ring { animation-name: data-ring; }
+.clip-data .clip-cursor { animation-name: data-cursor; }
+.d-ready, .d-typing, .d-checking, .d-ledger { animation: var(--t) step-end infinite; }
+.d-ready, .d-typing, .d-checking { opacity: 0; }
+.d-ready { animation-name: data-w-ready; }
+.d-typing { animation-name: data-w-typing; }
+.d-checking { animation-name: data-w-checking; }
+.d-ledger { animation-name: data-w-ledger; }
+@keyframes data-scroll { 0%, 44% { translate: 0 0; } 50%, 64% { translate: 0 var(--scroll-1); } 70%, 99.9% { translate: 0 var(--scroll-2); } 100% { translate: 0 0; } }
+@keyframes data-rich { 0%, 32% { opacity: 0; } 34%, 96% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes data-empty { 0% { opacity: 0; } 2%, 18% { opacity: 1; } 20%, 100% { opacity: 0; } }
+@keyframes data-you { 0%, 20% { opacity: 0; translate: 0 .7em; } 22%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes data-typed {
+  0%, 7.9% { opacity: 0; clip-path: inset(0 100% 0 0); }
+  8% { opacity: 1; clip-path: inset(0 100% 0 0); animation-timing-function: steps(21); }
+  16%, 18.9% { opacity: 1; clip-path: inset(0); }
+  19%, 100% { opacity: 0; clip-path: inset(0); }
+}
+@keyframes data-placeholder { 0% { opacity: 1; } 8% { opacity: 0; } 19%, 100% { opacity: 1; } }
+@keyframes data-focus { 0%, 5% { border-color: #cfc6b6; } 7%, 18% { border-color: var(--chat-copper); } 21%, 100% { border-color: #cfc6b6; } }
+@keyframes data-send { 0%, 17.6% { scale: 1; } 18.4% { scale: .84; } 20%, 100% { scale: 1; } }
+@keyframes data-thinking { 0%, 22% { opacity: 0; } 24%, 31% { opacity: 1; } 32%, 100% { opacity: 0; } }
+@keyframes data-ring { 0%, 7% { border-color: rgba(246, 242, 233, .18); scale: 1; } 9%, 17%, 25%, 31% { border-color: #e69d6b; scale: 1; } 13%, 21%, 28% { border-color: #e69d6b; scale: 1.05; } 34%, 100% { border-color: rgba(246, 242, 233, .18); scale: 1; } }
+@keyframes data-cursor {
+  0%, 1% { opacity: 0; left: 70%; top: 70%; } 3% { opacity: 1; left: 70%; top: 70%; } 6.5%, 15.5% { opacity: 1; left: 66%; top: var(--send-y); }
+  17.6% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 18.4% { scale: .8; } 19.5%, 21% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 24%, 100% { opacity: 0; left: var(--send-x); top: var(--send-y); }
+}
+@keyframes data-w-ready { 0% { opacity: 1; } 8%, 100% { opacity: 0; } }
+@keyframes data-w-typing { 0% { opacity: 0; } 8% { opacity: 1; } 19%, 100% { opacity: 0; } }
+@keyframes data-w-checking { 0% { opacity: 0; } 19% { opacity: 1; } 32%, 100% { opacity: 0; } }
+@keyframes data-w-ledger { 0% { opacity: 0; } 32%, 100% { opacity: 1; } }
+
+/* Tables, bars, and figures, copied from the chat in src/chat.ts. */
+.clip-rich .ui-rich { display: grid; gap: .8em; font-size: .9em; }
+.clip-rich .ui-card { background: var(--chat-paper); border: 1px solid var(--chat-rule); border-radius: .9em; overflow: hidden; }
+.clip-rich .ui-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.clip-rich th { padding: .5em 1.18em; text-align: left; color: #5c5b50; background: rgba(236, 228, 211, .55); border-bottom: 1px solid var(--chat-rule); font-size: .76em; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.clip-rich td { padding: .42em .9em; border-bottom: 1px solid rgba(222, 215, 202, .62); }
+.clip-rich tr:last-child td { border-bottom: 0; }
+.clip-rich [data-align="right"] { text-align: right; font-weight: 600; white-space: nowrap; }
+.clip-rich .ui-badge { display: inline-flex; padding: .08em .5em; border-radius: 2em; font-size: .78em; font-weight: 700; line-height: 1.4; white-space: nowrap; }
+.clip-rich .ui-badge[data-tone="over"] { color: #8b3c10; background: rgba(174, 92, 38, .15); border: 1px solid rgba(174, 92, 38, .32); }
+.clip-rich .ui-badge[data-tone="left"] { color: #1d3326; background: var(--chat-sage); border: 1px solid #c5dcc3; }
+.clip-rich .ui-card-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: .3em .8em; padding: .6em .95em .5em; border-bottom: 1px solid rgba(222, 215, 202, .75); background: rgba(255, 253, 250, .65); }
+.clip-rich .ui-card-titles { display: grid; }
+.clip-rich .ui-card-kicker, .clip-rich .ui-tidbit-label { color: #5c5b50; font-size: .68em; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.clip-rich .ui-card-title { margin: 0; color: #243b2c; font: 600 1.02em/1.25 var(--serif); }
+.clip-rich .ui-chart-legend { display: inline-flex; gap: .75em; color: #5c5b50; font-size: .76em; font-weight: 600; }
+.clip-rich .ui-legend-item { display: inline-flex; align-items: center; gap: .35em; }
+.clip-rich .ui-legend-item i { width: .55em; height: .55em; border-radius: 50%; background: var(--forest); }
+.clip-rich .ui-legend-item[data-tone="over"] i { background: var(--chat-copper); }
+.clip-rich .ui-chart-rows { display: grid; gap: .5em; padding: .65em .95em .8em; }
+.clip-rich .ui-chart-row { display: grid; gap: .2em; }
+.clip-rich .ui-chart-meta { display: flex; align-items: center; justify-content: space-between; gap: .6em; font-size: .92em; }
+.clip-rich .ui-chart-label { display: inline-flex; align-items: center; gap: .4em; font-weight: 600; }
+.clip-rich .ui-chart-val { color: #243b2c; font-weight: 700; font-variant-numeric: tabular-nums; }
+.clip-rich [data-tone="over"] .ui-chart-val { color: var(--chat-copper); }
+.clip-rich .ui-chart-track { height: .6em; border-radius: 1em; overflow: hidden; background: #ece4d3; }
+.clip-rich .ui-chart-bar { display: block; width: 100%; height: 100%; }
+.clip-rich .ui-chart-bar rect { fill: #456f52; transform-box: fill-box; transform-origin: left; animation: data-bar var(--t) cubic-bezier(.22, 1, .36, 1) infinite; }
+.clip-rich [data-tone="over"] .ui-chart-bar rect { fill: #c06a31; }
+.clip-rich .ui-chart-row:nth-child(2) rect { animation-delay: .07s; }
+.clip-rich .ui-chart-row:nth-child(3) rect { animation-delay: .14s; }
+.clip-rich .ui-chart-row:nth-child(4) rect { animation-delay: .21s; }
+@keyframes data-bar { 0%, 46% { scale: 0 1; } 53%, 100% { scale: 1 1; } }
+.clip-rich .ui-tidbits { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; }
+.clip-rich .ui-tidbit { display: grid; gap: .1em; padding: .6em .8em; border: 1px solid var(--chat-rule); border-radius: .85em; background: var(--chat-paper); }
+.clip-rich .ui-tidbit-value { color: #243b2c; font: 700 1.15em/1.2 var(--serif); }
+.clip-rich .ui-tidbit-detail { color: #5c5b50; font-size: .82em; }
+
+/* landing.ts sets data-still on Pause and while a clip is off screen. */
+.clip[data-still] .clip-view * { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .clip-view, .clip-view * { animation: none !important; }
+  .clip-cursor { display: none; }
+}

@@ -5,6 +5,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assistantProviders, chatFacts } from "../assistant";
+import { demoName } from "../demo-person";
 import { createFixtureSource, createRegisterSource, type Register, type RegisterSource } from "../box";
 import { readConfig, type Config } from "../config";
 import { createVoice, isGrounded, type OllamaConfig, type Voice } from "../ollama";
@@ -42,10 +43,12 @@ const htmlType = "text/html; charset=utf-8";
 const assets = new Map<string, [string, string]>([
   ["/", ["index.html", htmlType]],
   ["/demo.css", ["demo.css", "text/css; charset=utf-8"]],
+  ["/clips.css", ["clips.css", "text/css; charset=utf-8"]],
   ["/face.css", ["face.css", "text/css; charset=utf-8"]],
   ["/demo.js", ["demo.js", "text/javascript; charset=utf-8"]],
   ["/landing.js", ["landing.js", "text/javascript; charset=utf-8"]],
   ["/julius.png", ["julius.png", "image/png"]],
+  ["/julius-pleased.svg", ["julius-pleased.svg", "image/svg+xml"]],
   ["/favicon.png", ["favicon.png", "image/png"]],
 ]);
 for (const route of storyRoutes) {
@@ -220,7 +223,7 @@ export function startPublicDemoServer(config: Config | JudgeConfig, options: Pub
       return page(register, { question, error: "Live replies are not connected for this demo. You can still review the check-ins." }, 503);
     }
     const { renewals, budget } = prompts(register);
-    const facts = [chatFacts(register.budget, config.today(), []),
+    const facts = [chatFacts(register.budget, config.today(), [], demoName),
       ...renewals.map(({ text }) => `Upcoming renewal: ${text}`),
       ...budget.map(({ text }) => `Open check-in: ${text}`),
     ].join("\n");

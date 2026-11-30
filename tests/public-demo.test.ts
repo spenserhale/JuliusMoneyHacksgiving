@@ -31,15 +31,18 @@ test("public build emits only static sample assets even with live settings", asy
     expect(run.exitCode).toBe(0);
     expect(await readdir(folder)).toEqual(["site"]);
     expect((await readdir(output)).sort()).toEqual([
-      "demo.css", "demo.js", "face.css", "favicon.png", "index.html", "julius.png", "landing.js",
-      "story-coffee.html", "story-delivery.html", "story-streaming.html",
+      "clips.css", "demo.css", "demo.js", "face.css", "favicon.png", "index.html", "julius-pleased.svg", "julius.png", "landing.js",
+      "story-data.html", "story-delivery.html", "story-goals.html", "story-reallocation.html", "story-streaming.html",
     ]);
     const html = await readFile(join(output, "index.html"), "utf8");
     const script = await readFile(join(output, "demo.js"), "utf8") + await readFile(join(output, "landing.js"), "utf8");
     expect(html).toContain('rel="canonical" href="https://hacksgiving.julius.money/"');
     expect(html).toContain('href="https://julius.money/"');
     expect(html).toContain('href="https://docs.julius.money/"');
-    expect(html).toContain("fictional household");
+    expect(html).toContain("Chris, a fictional person");
+    expect(html).toContain("Chris’s month with Julius");
+    expect(html).toContain("<b>Welcome, Chris.</b>");
+    for (const line of ["Chris. DoorDash. $22.00.", "Chris, HBO renews for", "Chris, gas is over by $38.00.", "6 categories, Chris.", "Gas is over by $38.00, Chris."]) expect(html).toContain(line);
     expect(html).toContain("HBO renews for $15.99 USD");
     expect(html).toContain("Netflix already got $15.49 this month");
     expect(html).toContain("$31.48 for television");
@@ -47,16 +50,45 @@ test("public build emits only static sample assets even with live settings", asy
     expect(html).toContain("DoorDash. $22.00");
     expect(html).toContain("Chicken, rice, and green beans at home: $6.00");
     expect(html).toContain("$16.00 we could have kept");
-    expect(html).toContain("$6.75 for a Starbucks latte");
-    expect(html).toContain("A latte at home costs $0.60");
-    expect(html).toContain("$6.15 we could have kept");
+    expect(html).toContain("Gas is over by $38.00");
+    expect(html).toContain("$158.00 of a $120.00 gas budget");
+    expect(html).toContain("Fun money has $60.00 left. Dining has $45.00. Which one is buying the gas?");
+    expect(html).toContain("<strong>$22.00</strong>");
     expect(html).toContain("Fictional USD prices");
-    expect(html).toContain("sample ingredient estimates per serving");
-    expect(html.match(/data-scenario=/g)).toHaveLength(3);
+    expect(html).toContain("sample ingredient estimate per serving");
+    expect([...html.matchAll(/data-scenario="([^"]+)"/g)].map(([, scenario]) => scenario))
+      .toEqual(["doordash", "streaming", "reallocation", "goals", "data"]);
+    expect(html).toContain("6 categories, Chris. None of them over. That's $122.02 that still lives here. Where are we putting it?");
+    expect(html).toContain("<strong>$122.02</strong>");
+    expect(html.match(/expression="pleased"/g)).toHaveLength(1);
+    expect(html.match(/data-clip /g)).toHaveLength(5);
+    expect(html.match(/data-clip-toggle/g)).toHaveLength(5);
+    expect(html.match(/role="img" aria-label="[^"]+Julius: Wrote it down\./g)).toHaveLength(4);
+    expect(html).toContain("Julius here. I've got 4 check-ins, and none of this gets cheaper sitting here.");
+    expect(html).not.toMatch(/<(?:[a-z-]+)[^>]*\sstyle=/i);
+    expect(html).toContain('<link rel="stylesheet" href="/clips.css">');
+    // Gas is past its plan by 38 of 158. Fun money drains from 60 to 22.
+    expect(html).toContain('<rect class="clip-kept" width="75.9" height="6"/>');
+    expect(html).toContain('<rect class="clip-moved" x="36.7" width="63.3" height="6"/>');
+    // The chat's own renderer draws the answer, with Gas as the only bar over budget.
+    expect(html).toContain('<td data-align="left">Gas</td><td data-align="right">$38.00</td><td data-align="left"><span class="ui-badge" data-slot="badge" data-tone="over">over budget</span>');
+    expect(html.match(/<svg class="ui-chart-bar"/g)).toHaveLength(4);
+    expect(html).toContain('<rect width="63.3" height="6"/>');
+    expect(html.match(/data-slot="chart-row" data-tone="over"/g)).toHaveLength(1);
+    expect(html).toContain("Top charge");
+    expect(html).toContain('href="/stories/data"');
+    const clips = await readFile(join(output, "clips.css"), "utf8");
+    for (const [, name] of html.matchAll(/\bd-(ready|typing|checking|ledger)\b/g)) expect(clips).toContain(`@keyframes data-w-${name} `);
+    for (const [, name] of html.matchAll(/\b((?:in|w)-\d+(?:-\d+)?)\b/g)) expect(clips).toContain(`@keyframes clip-${name} `);
+    expect(clips).toContain("prefers-reduced-motion: reduce");
+    expect(html.indexOf('expression="pleased"')).toBeGreaterThan(html.indexOf('data-scenario="goals"'));
+    expect(await readFile(join(output, "julius-pleased.svg"), "utf8")).not.toMatch(/<script|<style|<image|href=/i);
+    expect(html).not.toMatch(/starbucks|latte|coffee/i);
     expect(html).not.toContain("data-card=");
     expect(html).toContain('href="/stories/delivery"');
-    expect(html).toContain('href="/stories/coffee"');
     expect(html).toContain('href="/stories/streaming"');
+    expect(html).toContain('href="/stories/reallocation"');
+    expect(html).toContain('href="/stories/goals"');
     expect(html).toContain('href="/web"');
     expect(html).toContain('<julius-face expression="skeptical" idle stylesheet="/face.css"');
     expect(html).toContain('href="https://github.com/spenserhale/JuliusMoneyHacksgiving"');
@@ -64,27 +96,51 @@ test("public build emits only static sample assets even with live settings", asy
     expect(html).toContain("connect-src 'none'");
     expect(html).toContain("form-action 'none'");
     const delivery = await readFile(join(output, "story-delivery.html"), "utf8");
-    const coffee = await readFile(join(output, "story-coffee.html"), "utf8");
+    const reallocation = await readFile(join(output, "story-reallocation.html"), "utf8");
     const streaming = await readFile(join(output, "story-streaming.html"), "utf8");
     expect(delivery).toContain("USD 22.00 at DoorDash on 2026-11-25");
     expect(delivery).toContain("Pinecone <span>not called</span>");
     expect(delivery).toContain("Chicken, rice, and green beans at home: $6.00");
-    expect(coffee).toContain("USD 6.75 at Starbucks on 2026-11-25");
-    expect(coffee).toContain("the card still names DoorDash");
+    expect(delivery).toContain("Gas is over by USD 38.00");
+    expect(reallocation).toContain("Gas is over by USD 38.00 for 2026-11. Last one I see: USD 52.00 at Route 9 Gas on 2026-11-21. That does not cover itself. How do we cover it?");
+    expect(reallocation).toContain("Gas is $38.00 short, Fun money has $60.00 left, and Dining has $45.00 left.");
+    expect(reallocation).toContain("Box and YNAB are not updated.");
+    expect(reallocation).toContain("<li>Acknowledge</li>");
     expect(streaming).toContain("HBO renews for $15.99 USD on November 29, 2026");
     expect(streaming).toContain("The live renewal does not read it.");
     expect(streaming).toContain('href="/stories/delivery"');
-    for (const page of [delivery, coffee]) {
-      expect(page).toContain("Yes, it fit");
-      expect(page).toContain("Pinecone <span>not called</span>");
+    const goals = await readFile(join(output, "story-goals.html"), "utf8");
+    const data = await readFile(join(output, "story-data.html"), "utf8");
+    const chat = await readFile(new URL("../src/chat.ts", import.meta.url), "utf8");
+    for (const [, prompt] of data.slice(data.indexOf("path-answers")).matchAll(/<li>([^<]+\?)<\/li>/g)) expect(chat).toContain(`"${prompt}"`);
+    expect(data).toContain("the chat says so underneath");
+    expect(goals).toContain("1 check-in needs your answer. None of this gets cheaper sitting here.");
+    const { renderInbox } = await import("../src/inbox-page");
+    const open = { id: "1", kind: "purchase", text: "HBO", status: "open", action: null, rationale: null, category: null } as const;
+    expect(renderInbox([], [open])).toContain("1 check-in needs your answer. None of this gets cheaper sitting here.");
+    expect(await readFile(new URL("../src/assistant.ts", import.meta.url), "utf8")).toContain('"Wrote it down."');
+    for (const page of [delivery, streaming, reallocation]) {
+      expect(page).toContain("“Julius here. I've got 4 check-ins, and none of this gets cheaper sitting here.”");
+      expect(page).toContain("Web Push");
+      expect(page).toContain("Web chat");
     }
-    for (const page of [delivery, coffee, streaming]) {
+    expect(html + script + delivery + streaming + reallocation + goals + data).not.toMatch(/telegram|decision model/i);
+    expect(goals).toContain("No check-in sends this message yet.");
+    expect(goals).toContain("November 30, 2026");
+    expect(goals).not.toContain("path-answers");
+    expect(delivery).toContain("<li>Save answer</li><li>Acknowledge</li>");
+    for (const page of [data]) {
       expect(page).toContain("form-action 'none'");
       expect(page).not.toContain("<script");
     }
-    expect(streaming).not.toContain("Yes, it fit");
+    for (const page of [delivery, streaming, reallocation, goals]) {
+      expect(page).toContain("Pinecone <span>not called</span>");
+      expect(page).toContain("form-action 'none'");
+      expect(page).not.toContain("<script");
+    }
+    expect(streaming).not.toContain("Acknowledge");
     expect(streaming).toContain("Keep this month");
-    expect(html + script + delivery + coffee + streaming).not.toMatch(/private[.-]|\/wake\b|\/keep\/|\/budget\/|api\.sprites\.dev|sqlite|\bfetch\s*\(/i);
+    expect(html + script + delivery + streaming + reallocation + goals + data).not.toMatch(/private[.-]|\/wake\b|\/keep\/|\/budget\/|api\.sprites\.dev|sqlite|\bfetch\s*\(/i);
     expect(build().exitCode).toBe(0);
     expect(await readFile(join(output, "index.html"), "utf8")).toBe(html);
     await writeFile(join(output, "unrelated.txt"), "Existing data");
@@ -97,6 +153,18 @@ test("public build emits only static sample assets even with live settings", asy
   }
 });
 
+test("the finished sample month has nothing over budget and matches what the page says is left", async () => {
+  const { budgetCheckIns } = await import("@julius-money/core");
+  const { createSavingsDemo, sampleFacts } = await import("../src/public-demo/scenarios");
+  const { closing, closingDate } = sampleFacts();
+  expect(budgetCheckIns(closing, closingDate).map(({ kind, text }) => [kind, text])).toEqual([
+    ["purchase", "USD 15.99 at HBO on 2026-11-29. Somebody has to answer for this one. Did it fit the plan?"],
+  ]);
+  expect(Object.fromEntries(closing.categories.map(({ id, availableMinor }) => [id, availableMinor])))
+    .toEqual({ groceries: 4500, dining: 4500, fun: 2200, gas: 0, books: 601, streaming: 401 });
+  expect(createSavingsDemo().goals).toMatchObject({ gasLeft: "$0.00", funLeft: "$22.00", total: "$122.02" });
+});
+
 test("sample decisions survive reload, ignore repeat answers, and reset only demo cards", async () => {
   const { createDemoAnswers } = await import("../src/public-demo/demo");
   const localValues = new Map([["another-app", "untouched"]]);
@@ -105,7 +173,7 @@ test("sample decisions survive reload, ignore repeat answers, and reset only dem
     setItem: (key: string, value: string) => { localValues.set(key, value); },
     removeItem: (key: string) => { localValues.delete(key); },
   };
-  const cards = ["hbo-2026-11", "juniper-books", "doordash-2026-11-25", "starbucks-2026-11-25"];
+  const cards = ["hbo-2026-11", "juniper-books", "doordash-2026-11-25", "gas-2026-11"];
   const visitor = createDemoAnswers(storage);
   expect(visitor.save(cards[0], "keep")).toBe("keep");
   expect(visitor.save(cards[1], "category:books")).toBe("category:books");

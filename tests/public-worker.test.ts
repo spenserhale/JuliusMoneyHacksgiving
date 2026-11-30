@@ -40,8 +40,12 @@ test("the walkthrough offers check-ins without promising live chat", async () =>
 test("the Worker serves the built walkthrough and browser assets", async () => {
   expect(await (await worker.fetch(request("/"), env)).text()).toBe("/index.html");
   expect(await (await worker.fetch(request("/stories/delivery"), env)).text()).toBe("/story-delivery.html");
-  expect(await (await worker.fetch(request("/stories/coffee/"), env)).text()).toBe("/story-coffee.html");
+  expect(await (await worker.fetch(request("/stories/reallocation/"), env)).text()).toBe("/story-reallocation.html");
   expect(await (await worker.fetch(request("/stories/streaming"), env)).text()).toBe("/story-streaming.html");
+  expect(await (await worker.fetch(request("/stories/goals"), env)).text()).toBe("/story-goals.html");
+  expect(await (await worker.fetch(request("/stories/data"), env)).text()).toBe("/story-data.html");
+  expect(await (await worker.fetch(request("/julius-pleased.svg"), env)).text()).toBe("/julius-pleased.svg");
+  expect(await (await worker.fetch(request("/clips.css"), env)).text()).toBe("/clips.css");
   expect((await worker.fetch(request("/stories/delivery", { method: "POST" }), env)).status).toBe(405);
   expect((await worker.fetch(request("/stories/nope"), env)).status).toBe(404);
   expect(await (await worker.fetch(request("/demo.js"), env)).text()).toBe("/demo.js");
@@ -67,7 +71,7 @@ test("the Worker gates fixture check-ins and identifies unavailable live replies
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("no-store");
   const html = await response.text();
-  expect(html).toContain("Fictional household");
+  expect(html).toContain("Welcome, Chris.");
   expect(html).toContain("Movie Club");
   expect(html).toContain("Juniper Books");
   expect(html).toContain("Live replies are not connected");

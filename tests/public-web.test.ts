@@ -45,8 +45,11 @@ test("submission and web routes work without creating an owner inbox", () => wit
   const story = await delivery.text();
   expect(story).toContain("USD 22.00 at DoorDash on 2026-11-25");
   expect(story).toContain("Pinecone <span>not called</span>");
-  expect((await fetch(app.origin + "/stories/coffee/")).status).toBe(200);
+  expect((await fetch(app.origin + "/stories/reallocation/")).status).toBe(200);
   expect((await fetch(app.origin + "/stories/streaming")).status).toBe(200);
+  expect((await fetch(app.origin + "/stories/goals")).status).toBe(200);
+  expect((await fetch(app.origin + "/clips.css")).headers.get("Content-Type")).toContain("text/css");
+  expect((await fetch(app.origin + "/julius-pleased.svg")).headers.get("Content-Type")).toContain("image/svg+xml");
   expect((await fetch(app.origin + "/stories/delivery", { method: "POST" })).status).toBe(405);
   expect(landing).toContain("https://github.com/spenserhale/JuliusMoneyHacksgiving");
   const locked = await fetch(app.origin + "/web");
@@ -335,7 +338,7 @@ test("standalone judge mode uses only the fixture and Sprites Ollama gateway, wi
       body: new URLSearchParams({ question: "Where am I over?" }),
     }), workerEnv);
     expect(first.status).toBe(200);
-    expect(await first.text()).toContain("Fictional household");
+    expect(await first.text()).toContain("Fictional person");
     for (let count = 2; count < 20; count += 1) expect((await ask()).status).toBe(200);
     await app.close();
     app = undefined;
