@@ -1,0 +1,124 @@
+import { expect, test } from "bun:test";
+import type { RenewalSource } from "@julius-money/adapters";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createFixtureSource } from "../src/box";
+import { readConfig } from "../src/config";
+import { startServer } from "../src/server";
+
+test("authorized concurrent wakes create one prompt and Keep survives a server restart", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-app-test-"));
+  const config = readConfig({ PORT: "0", STATE_DB: join(directory, "inbox.sqlite") });
+  const { sourceId, readUpcoming } = createFixtureSource();
+  const renewalOnly = { sourceId, readUpcoming };
+  let app = startServer(config, renewalOnly);
+  try {
+    const wake = () => fetch(`${app.origin}/wake`, {
+      method: "POST",
+      headers: { "X-Wake-Token": config.wakeToken },
+    });
+    const inbox = async () => (await fetch(app.origin)).text();
+
+    expect(await inbox()).toContain("No renewal check-ins yet");
+    expect((await fetch(`${app.origin}/wake`, { method: "POST" })).status).toBe(403);
+    expect((await fetch(`${app.origin}/wake`)).status).toBe(405);
+    const results = await Promise.all([wake(), wake(), wake()]);
+    expect(results.map((response) => response.status)).toEqual([200, 200, 200]);
+    const counts = await Promise.all(results.map((response) => response.json() as Promise<{ created: number }>));
+    expect(counts.map(({ created }) => created).sort()).toEqual([0, 0, 1]);
+
+    const page = await inbox();
+    expect(page).toContain("Movie Club");
+    expect(page).toContain("$14.99 USD");
+    expect(page).toContain("a penny short of taco number 6");
+    expect(page).toContain("November 29, 2026");
+    expect(page).toContain("Are you still using");
+    expect(page).not.toContain("fictional-household");
+    expect(page).not.toContain("accounts.json");
+    const keepPath = page.match(/action="(\/keep\/[\w-]+)"/)?.[1];
+    expect(keepPath).toBeDefined();
+
+    const keep = (origin?: string, path = keepPath) => fetch(`${app.origin}${path}`, {
+      method: "POST",
+      headers: origin ? { Origin: origin } : {},
+      redirect: "manual",
+    });
+    expect((await keep()).status).toBe(403);
+    expect((await keep("https://unrelated.example")).status).toBe(403);
+    expect((await keep(app.origin, "/keep/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")).status).toBe(404);
+    const decisions = await Promise.all([keep(app.origin), keep(app.origin)]);
+    expect(decisions.map((response) => response.status)).toEqual([303, 303]);
+    expect(decisions[0]?.headers.get("Location")).toBe("/");
+
+    await app.close();
+    app = startServer(config, renewalOnly);
+    expect(await (await wake()).json()).toEqual({ created: 0 });
+    const saved = await inbox();
+    expect(saved).toContain("Kept this month");
+    expect(saved).not.toContain("Keep this month");
+    expect(saved.match(/\$14\.99 USD/g)).toHaveLength(1);
+  } finally {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a failed source read returns a generic error and a retry can save the charge", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-app-test-"));
+  const config = readConfig({ PORT: "0", STATE_DB: join(directory, "inbox.sqlite") });
+  let fail = true;
+  const source: RenewalSource = {
+    sourceId: "private-source",
+    async readUpcoming() {
+      if (fail) throw new Error("secret download URL");
+      return [{
+        occurrenceId: "private-occurrence",
+        service: "<b>Film Club</b>",
+        amountMinor: 999,
+        currency: "USD",
+        renewalDate: "2026-11-29",
+        evidenceRef: "private-reference",
+      }];
+    },
+  };
+  const app = startServer(config, source);
+  try {
+    const wake = () => fetch(`${app.origin}/wake`, {
+      method: "POST",
+      headers: { "X-Wake-Token": config.wakeToken },
+    });
+
+    const failed = await wake();
+    expect(failed.status).toBe(503);
+    expect(await failed.text()).toBe("Renewal source unavailable. Try again.");
+    fail = false;
+    expect(await (await wake()).json()).toEqual({ created: 1, reachout: "simulated" });
+    const page = await (await fetch(app.origin)).text();
+    expect(page).toContain("&lt;b&gt;Film Club&lt;/b&gt;");
+    expect(page).not.toContain("<b>Film Club</b>");
+    expect(page).not.toContain("private-reference");
+  } finally {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("Sprite mode requires explicit private origin, scheduler secret, and Box IDs", () => {
+  expect(() => readConfig({ APP_MODE: "sprite" })).toThrow("SPRITE_ORIGIN");
+  const options = {
+    APP_MODE: "sprite",
+    SPRITE_ORIGIN: "https://julius-demo.sprites.app",
+    WAKE_TOKEN: "example_testing_secret_only_00000000",
+    BOX_CONNECTION_ID: "conn_demo",
+    BOX_FILE_ID: "123456",
+  };
+  expect(() => readConfig({ ...options, WAKE_TOKEN: "" })).toThrow("WAKE_TOKEN");
+  expect(() => readConfig({ ...options, BOX_FILE_ID: "" })).toThrow("BOX_FILE_ID");
+  expect(readConfig(options)).toMatchObject({
+    mode: "sprite",
+    origin: options.SPRITE_ORIGIN,
+    port: 8080,
+    box: { connectionId: options.BOX_CONNECTION_ID, fileId: options.BOX_FILE_ID },
+  });
+});

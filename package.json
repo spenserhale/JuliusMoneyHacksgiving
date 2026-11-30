@@ -1,0 +1,27 @@
+{
+  "name": "julius-money-hacksgiving",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["vendor/sdk/*"],
+  "scripts": {
+    "start": "bun src/server.ts",
+    "demo": "bun src/demo.ts",
+    "build:public-demo": "bun --no-env-file src/public-demo/build.ts",
+    "demo:setup": "bun src/setup.ts",
+    "doctor": "bun src/cli.ts doctor",
+    "snapshot": "bun src/cli.ts snapshot",
+    "chat": "bun src/cli.ts chat",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@julius-money/adapters": "workspace:*",
+    "@julius-money/core": "workspace:*",
+    "@julius-money/operator": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.0",
+    "typescript": "7.0.2"
+  }
+}

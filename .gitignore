@@ -1,0 +1,10 @@
+node_modules/
+dist/public-demo/
+.env
+.env.*
+!.env.example
+state/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.sqlite-journal

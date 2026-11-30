@@ -1,0 +1,61 @@
+{
+  "accounts": [
+    {
+      "id": "fictional-household",
+      "name": "Fictional Household",
+      "renewals": [
+        {
+          "id": "movie-club-2026-11",
+          "service": "Movie Club",
+          "amountMinor": 1499,
+          "currency": "USD",
+          "renewalDate": "2026-11-29"
+        }
+      ]
+    }
+  ],
+  "budget": {
+    "currency": "USD",
+    "month": "2026-11",
+    "transactions": [
+      {
+        "id": "market-2026-11-25",
+        "date": "2026-11-25",
+        "payee": "Corner Market",
+        "outflowMinor": 5840,
+        "categoryId": "groceries"
+      },
+      {
+        "id": "bookshop-2026-11-24",
+        "date": "2026-11-24",
+        "payee": "Juniper Books",
+        "outflowMinor": 1899,
+        "categoryId": null
+      },
+      {
+        "id": "cafe-2026-11-20",
+        "date": "2026-11-20",
+        "payee": "Daybreak Cafe",
+        "outflowMinor": 1275,
+        "categoryId": null
+      }
+    ],
+    "categories": [
+      {
+        "id": "groceries",
+        "name": "Groceries",
+        "availableMinor": -2345
+      },
+      {
+        "id": "dining",
+        "name": "Dining",
+        "availableMinor": 4500
+      },
+      {
+        "id": "books",
+        "name": "Books",
+        "availableMinor": 2500
+      }
+    ]
+  }
+}
