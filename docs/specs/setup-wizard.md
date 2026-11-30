@@ -11,6 +11,10 @@ The page asks, in order, where Julius runs, for the Telegram token, who picks ca
 
 Pasted values stay in page memory. The page does not post them and does not use localStorage or sessionStorage. Its content security policy allows the page's own script and style, and a fetch of `/context` on the same loopback origin.
 
+The page is served on `127.0.0.1`. `GET /` returns the page. `GET /context` returns the model names and the booleans below. Any other request, including a POST, is a 404 with an empty body. The server does not read a request body.
+
+`GET /context` lists installed voice models and decision models, whether the Sprites CLI is signed in, and whether a Telegram token, a TypeSafe key, an Ollama key, or a Box file id is already saved. It does not include the saved value.
+
 Defaults are this computer, categories off unless a local decision model is installed (then the smallest), and voice local when a local model is installed, otherwise off. The public address stays unchecked until the person checks it.
 
 ## Acceptance
