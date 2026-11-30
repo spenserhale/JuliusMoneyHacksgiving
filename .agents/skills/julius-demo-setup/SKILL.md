@@ -10,7 +10,7 @@ For the public judge site at `hacksgiving.julius.money/web`, follow the [dedicat
 
 Telegram is off for the hackathon. Do not ask the person for a bot. Local setup skips Telegram unless `.env` already has a token. Sprite setup always uses App Login and Web Push. The Telegram notes below apply only when someone asks for the adapter.
 
-The steps below configure an owner's workflow. For hosted setup, pass the owner's separate Sprite name explicitly on every run. Omitting it can recreate the retired `julius-demo`. Keep `julius-hacksgiving` for judge chat and `julius-personal` for the private Personal edition.
+The steps below configure an owner's workflow. For hosted setup, pass the owner's separate Sprite name explicitly on every run. Omitting it can recreate the retired `julius-demo`. Keep `julius-hacksgiving` for the public demo.
 
 ## Secrets stay with the person
 

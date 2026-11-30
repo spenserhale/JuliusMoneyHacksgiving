@@ -76,7 +76,7 @@ test("a failed step is named without Wrangler's output", async () => {
 });
 
 test("a Worker name comes from a plain Sprite name", () => {
-  expect(heartbeatName("julius-personal")).toBe("julius-heartbeat-personal");
+  expect(heartbeatName("julius-household")).toBe("julius-heartbeat-household");
   expect(heartbeatName("mine")).toBe("julius-heartbeat-mine");
   for (const name of ["", "Julius", "a b", "--config", "x;rm"]) expect(() => heartbeatName(name)).toThrow("Sprite's name");
 });
