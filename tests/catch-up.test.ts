@@ -93,7 +93,7 @@ test("card payment and hidden categories stay out of overage questions", async (
   expect(snapshot.categories.map(({ id, assignable }) => [id, assignable])).toEqual([["visa", false], ["gym", false], ["food", undefined]]);
   const cards = budgetCheckIns(snapshot, today);
   expect(cards).toHaveLength(1);
-  expect(cards[0]!.text).toContain("Groceries is over by USD 90.00");
+  expect(cards[0]!.text).toContain("Groceries is over by $90.00");
 });
 
 test("an answered uncategorized card does not return when it ages, and an unanswered one does", () => {
@@ -316,7 +316,7 @@ test("one ping a day until three go unanswered, then one a week", async () => {
   catchUp.releasePing(claim!);
   expect(await catchUp.claimPing()).toBeDefined();
   catchUp.close();
-  expect(catchUpNudge(0)).toBe("Julius here. I've got one question, and it does not get cheaper sitting here.");
+  expect(catchUpNudge(0)).toBe("Julius here. I got one question. It doesn't get cheaper.");
   expect(catchUpNudge(2)).toEndWith(" And 2 check-ins.");
 });
 
@@ -357,7 +357,7 @@ test("the page onboards, files an answer, and pings an accepted device once", as
     expect((await post({ action: "start", scope: "quarter" })).status).toBe(303);
 
     const asked = await page();
-    expect(asked).toContain("7 charges at CORNER MARKET 0012. That's USD 434.20");
+    expect(asked).toContain("7 charges at CORNER MARKET 0012? That's $434.20 worth of no category. Where's it go?");
     expect(asked).toContain('<button class="secondary" name="category" value="c-groc">Groceries</button>');
     expect(asked).not.toContain('<button name="category"');
     const id = /name="question" value="([a-f\d-]{36})"/.exec(asked)![1]!;

@@ -126,7 +126,7 @@ function pages(): StoryPage[] {
         sprite,
         {
           title: "Box or YNAB returns the DoorDash charge.",
-          body: `${purchaseSource} In this example the charge is already filed under Dining: USD 22.00 at DoorDash on 2026-11-25.`,
+          body: `${purchaseSource} In this example the charge is already filed under Dining: $22.00 at DoorDash on Nov 25.`,
           chips: [{ label: "Box or YNAB" }],
         },
         {
@@ -154,7 +154,7 @@ function pages(): StoryPage[] {
       number: "02",
       label: "Another streaming bill",
       title: "How a renewal becomes a question.",
-      lede: "The homepage sets HBO next to a Netflix charge and asks what needs both. That comparison is the explainer. The renewal path asks about HBO alone.",
+      lede: "The homepage sets HBO next to a Netflix charge and prices them together. That comparison is the explainer. The renewal path asks about HBO alone.",
       merchant: "HBO",
       receipt: "$15.99",
       curated: lines.curatedHbo,

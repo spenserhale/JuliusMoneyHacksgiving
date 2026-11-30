@@ -1,4 +1,4 @@
-import type { BudgetSnapshot } from "@julius-money/core";
+import { spokenDate, spokenMoney, spokenMonth, type BudgetSnapshot } from "@julius-money/core";
 import type { Agent } from "./agent";
 import type { Approval } from "./approvals";
 import type { Register } from "./box";
@@ -64,11 +64,9 @@ function cardButtons({ id, kind }: Card, note: CardNote): Button[][] {
   return [[acknowledge]];
 }
 
+/** The size of an amount, without its sign. The sentence says over or left. */
 export function formatMoney(currency: string, amountMinor: number): string {
-  const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
-  const amount = String(Math.abs(amountMinor)).padStart(digits + 1, "0");
-  const value = digits ? `${amount.slice(0, -digits)}.${amount.slice(-digits)}` : amount;
-  return `${currency} ${value}`;
+  return spokenMoney(Math.abs(amountMinor), currency);
 }
 
 /** The categories a charge may be filed under, as the budget adapter (YNAB, Box, or a file) lists them. */
@@ -116,11 +114,11 @@ export function chatFacts({ currency, month, categories, transactions }: BudgetS
     .sort((left, right) => right.date.localeCompare(left.date))
     .slice(0, 30);
   return [
-    `Today is ${today}. Budget month ${month}.`,
+    `Today is ${spokenDate(today)}, ${today.slice(0, 4)}. Budget month ${spokenMonth(month)}.`,
     ...categories.filter(({ assignable }) => assignable !== false).slice(0, 50).map(({ name, availableMinor }) =>
       `Category ${name}: ${formatMoney(currency, availableMinor)} ${availableMinor < 0 ? "over" : "left"}.`),
     ...recent.map(({ date, payee, outflowMinor, categoryId }) =>
-      `${date}: ${formatMoney(currency, outflowMinor)} at ${payee.trim() || "an unknown payee"}, ${
+      `${spokenDate(date)}: ${formatMoney(currency, outflowMinor)} at ${payee.trim() || "an unknown payee"}, ${
         (categoryId !== null && names.get(categoryId)) || "no category"}.`),
     ...(open.length ? [`Open check-ins: ${open.length}.`] : []),
     ...open.map(({ text }) => `Open check-in: ${text}`),
@@ -307,7 +305,7 @@ export function createAssistant({
   async function command(name: string): Promise<string | undefined> {
     if (name === "/check") {
       const result = await wake();
-      if (!result) return "I could not read the register. Send /check again in a minute.";
+      if (!result) return "I couldn't read the register. Send /check again in a minute.";
       return result.created ? undefined : "I read every line. Nothing new. Send /inbox to see what is still open.";
     }
     if (name === "/inbox") {

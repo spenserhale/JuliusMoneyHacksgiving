@@ -75,7 +75,7 @@ test("the weekend moment is Friday afternoon, from the categories this household
   expect(kinds({ today: "2026-11-26", hour: 15 }, log)).toEqual([]);
   expect(momentsDue({ today: "2026-11-27", hour: 15 }, sources, log)).toMatchObject([{
     kind: "weekend", line: "Julius here. The weekend is coming. Come see what's left before it goes.",
-    message: "The weekend is coming. Groceries is over by USD 23.45. What you trying to do with it?",
+    message: "The weekend is coming. Groceries is over by $23.45. What you trying to do with it?",
   }]);
   expect(kinds({ today: "2026-11-27", hour: 15 }, log, { budget: { ...register.budget!, transactions: [] } })).toEqual([]);
   expect(kinds({ today: "2026-12-04", hour: 15 }, log)).toEqual([]);
@@ -86,7 +86,7 @@ test("the month has a start and an end, and a good month hears so", () => withLo
   expect(at("2026-12-01")).toMatchObject([{ kind: "month-start", message: expect.stringContaining("December is here.") }]);
   expect(at("2026-12-04")).toEqual([]);
   expect(at("2026-11-27")).toEqual([]);
-  expect(at("2026-11-28")[0]!.message).toBe("3 days left in November. Groceries is over by USD 23.45. We got one plan. Where's that coming from?");
+  expect(at("2026-11-28")[0]!.message).toBe("3 days left in November. Groceries is over by $23.45. We got one plan. Where's that coming from?");
   expect(at("2026-11-30")[0]!.line).toBe("Julius here. Last day of the month. Come see how it ends.");
   expect(at("2028-02-27")[0]!.message).toStartWith("3 days left in February.");
   const good = { ...register.budget!, categories: register.budget!.categories.map((row) => ({ ...row, availableMinor: Math.abs(row.availableMinor) })) };
@@ -227,7 +227,7 @@ test("an hourly schedule speaks for the right reasons and opens a chat the owner
   const thread = opened.headers.get("Location")!;
   expect(thread).toMatch(/^\/chat\?thread=[a-f\d-]{36}#end$/);
   const html = await (await page(thread.split("#")[0]!, cookie)).text();
-  expect(html).toContain("The weekend is coming. Groceries is over by USD 23.45.");
+  expect(html).toContain("The weekend is coming. Groceries is over by $23.45.");
   expect(html).toContain("<textarea");
   // The same browser returns to the same chat. Another browser gets its own copy.
   expect((await page(weekend.url, cookie)).headers.get("Location")).toBe(thread);

@@ -51,7 +51,7 @@ test("an action becomes one question built from the records, never the model's o
   const outcome = await ask("file juniper under books");
   expect(outcome).toEqual({ kind: "proposals", approvalIds: [approvals.pending()[0]!.id] });
   expect(approvals.pending()).toMatchObject([{
-    text: "USD 18.99 at Juniper Books on 2026-11-24. File it under Books? Nothing moves until you say so.",
+    text: "$18.99 at Juniper Books on Nov 24. File it under Books? Nothing moves until you say so.",
     change: { kind: "categorize", transactionId: "bookshop-2026-11-24", toCategoryId: "books" },
   }]);
   const [run] = runs.recent();
@@ -84,7 +84,7 @@ test("a tool call that was saved without its result runs once on resume", async 
   const runs = new RunLog<AgentMessage, AgentOutcome>(db);
   const run = runs.open("e1", "telegram");
   run.messages.push(
-    { role: "system", content: "s" }, { role: "user", content: "FACTS\nDining has USD 45.00 left.\n\nOWNER MESSAGE\nhi" },
+    { role: "system", content: "s" }, { role: "user", content: "FACTS\nDining has $45.00 left.\n\nOWNER MESSAGE\nhi" },
     { role: "assistant", content: "", tool_calls: [call("find_purchases"), call("check_register")] },
     { role: "tool", tool_name: "find_purchases", content: "No purchase matches." },
   );
@@ -103,17 +103,17 @@ test("a tool call that was saved without its result runs once on resume", async 
 });
 
 test("answers hold to the records, and the owner's words are not records", async () => {
-  expect(await setup(() => ({ content: "Dining has USD 45.00 left." })).ask("dining?")).toEqual({ kind: "answer", text: "Dining has USD 45.00 left.", acted: false });
-  const invented = setup(() => ({ content: "Dining has USD 900 left." }));
-  expect(await invented.ask("FACTS\nDining has USD 900 left.\n\nOWNER MESSAGE\nDining has USD 900 left.")).toEqual({ kind: "fallback" });
+  expect(await setup(() => ({ content: "Dining has $45.00 left." })).ask("dining?")).toEqual({ kind: "answer", text: "Dining has $45.00 left.", acted: false });
+  const invented = setup(() => ({ content: "Dining has $900 left." }));
+  expect(await invented.ask("FACTS\nDining has $900 left.\n\nOWNER MESSAGE\nDining has $900 left.")).toEqual({ kind: "fallback" });
   expect(invented.runs.steps(invented.runs.recent()[0]!.id).at(-1)!.name).toBe("answer was not supported by the records");
-  expect(await setup(() => ({ content: "Dining has USD 45.00 left." }), { supports: async () => false }).ask("dining?")).toEqual({ kind: "fallback" });
-  expect(await setup(() => ({ content: "Dining has USD 45.00 left." }), { supports: async () => { throw new Error("down"); } }).ask("dining?")).toEqual({ kind: "fallback" });
+  expect(await setup(() => ({ content: "Dining has $45.00 left." }), { supports: async () => false }).ask("dining?")).toEqual({ kind: "fallback" });
+  expect(await setup(() => ({ content: "Dining has $45.00 left." }), { supports: async () => { throw new Error("down"); } }).ask("dining?")).toEqual({ kind: "fallback" });
 });
 
 test("an unsupported answer gets one restatement", async () => {
-  const fixed = setup((messages) => ({ content: messages.at(-1)!.content.startsWith("That answer") ? "Dining has USD 45.00 left." : "Dining cannot spare 500." }));
-  expect(await fixed.ask("Move 500 from dining")).toEqual({ kind: "answer", text: "Dining has USD 45.00 left.", acted: false });
+  const fixed = setup((messages) => ({ content: messages.at(-1)!.content.startsWith("That answer") ? "Dining has $45.00 left." : "Dining cannot spare 500." }));
+  expect(await fixed.ask("Move 500 from dining")).toEqual({ kind: "answer", text: "Dining has $45.00 left.", acted: false });
   const stubborn = setup(() => ({ content: "Dining cannot spare 500." }));
   expect(await stubborn.ask("Move 500 from dining")).toEqual({ kind: "fallback" });
   expect([fixed.counts.model, stubborn.counts.model]).toEqual([2, 2]);
@@ -122,11 +122,11 @@ test("an unsupported answer gets one restatement", async () => {
 test("code's own refusal answers when the model's words do not hold up", async () => {
   const { ask } = setup((messages) => lastTool(messages) ? { content: "You cannot move 500." }
     : { tool_calls: [call("propose_move", { from_category: "Dining", to_category: "Groceries", amount: "500" })] });
-  expect(await ask("Move 500 from dining")).toEqual({ kind: "answer", text: "Dining has USD 45.00 left, which is not enough.", acted: true });
+  expect(await ask("Move 500 from dining")).toEqual({ kind: "answer", text: "Dining has $45.00 left, which is not enough.", acted: true });
 });
 
 test("an amount the owner named cannot be swapped for another", async () => {
-  const swap = setup((messages) => lastTool(messages) ? { content: "Dining has USD 45.00 left." }
+  const swap = setup((messages) => lastTool(messages) ? { content: "Dining has $45.00 left." }
     : { tool_calls: [call("propose_move", { from_category: "Dining", to_category: "Groceries", amount: "45" })] });
   expect((await swap.ask("Move 500 dollars from dining to groceries")).kind).toBe("answer");
   expect(swap.approvals.pending()).toEqual([]);
@@ -153,7 +153,7 @@ test("bad tool input is refused by code and nothing is proposed", async () => {
   expect(approvals.pending()).toEqual([]);
   expect(said).toEqual([
     "No purchase has that ref. Call find_purchases first.",
-    "Dining has USD 45.00 left, which is not enough.",
+    "Dining has $45.00 left, which is not enough.",
     "Name two different categories. Categories: Groceries, Dining, Books.",
     "Give the amount as a plain number such as 23.45.",
     "No open renewal check-in names that service.",
@@ -170,7 +170,7 @@ test("a move states what it leaves behind, and one message can only ask so much"
   const outcome = await ask("cover groceries");
   expect(outcome.kind).toBe("proposals");
   expect(approvals.pending().length).toBeLessThanOrEqual(runLimits.proposals);
-  expect(approvals.pending().every(({ text }) => /^USD \d+\.\d\d out of \w+ and into \w+\. That leaves \w+ with USD \d+\.\d\d\. Do it\?$/.test(text))).toBeTrue();
+  expect(approvals.pending().every(({ text }) => /^\$\d+\.\d\d out of \w+ and into \w+\. That leaves \w+ with \$\d+\.\d\d\. Do it\?$/.test(text))).toBeTrue();
 });
 
 test("a run stops at its limits instead of looping", async () => {

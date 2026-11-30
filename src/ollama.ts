@@ -1,6 +1,7 @@
 import { addressInstruction, juliusVoiceSkill } from "@julius-money/operator";
 import type { DecisionConfig } from "./decision";
 import { bearer, postJson, type Fetch } from "./http";
+import { spokenDay } from "./money";
 import { receiptOf } from "./similar";
 
 export interface OllamaConfig {
@@ -111,7 +112,7 @@ const voice = [
 ].join(" ");
 
 // Small models copy examples, so a beat that repeats one is dropped.
-const exampleBeats = ["That receipt will not file itself.", "Somebody has to answer for this one.", "That does not cover itself."];
+const exampleBeats = ["That receipt won't file itself.", "Somebody's paying for this one.", "We got one plan."];
 const beatInstructions = [
   voice,
   "You get a check-in that already states the receipt and the question. Write only the one sentence that goes between them.",
@@ -154,13 +155,15 @@ const threadInstructions = [
   ].join("\n"),
 ].join("\n\n");
 
-const numberPattern = /\d{4}-\d{2}-\d{2}|\d+(?:[.,]\d+)*/g;
+// A date is one token, so the day in "Nov 24" does not vouch for an amount of 24.
+const numberPattern = new RegExp(String.raw`\d{4}-\d{2}-\d{2}|${spokenDay}|\d+(?:[.,]\d+)*`, "g");
 const countWord = /\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|double|twice)\b/i;
 const moneyWord = /\b(?:dollars?|cents?|bucks?|usd|penn(?:y|ies))\b|\p{Sc}/iu;
 const personWord = /\b(?:you|your|yours|yourself|kids?|child|children|son|daughter|wife|husband|mom|dad|mother|father|family)\b/i;
 
 function numbers(text: string): Set<string> {
-  return new Set(text.match(numberPattern) ?? []);
+  return new Set((text.match(numberPattern) ?? []).map((token) =>
+    /^[A-Z]/.test(token) ? token.replace(/^([A-Z][a-z]{2})[a-z]*/, "$1") : token.replaceAll(",", "")));
 }
 
 function isPlain(text: string): boolean {
@@ -175,11 +178,11 @@ export function isBeat(text: string): boolean {
 
 // Each pair is the end of a template and where the beat goes. Receipts and questions stay exact.
 const endings: Record<SpokenKind, { from: string; to: (beat: string) => string }> = {
-  purchase: { from: "Somebody has to answer for this one. Did it fit the plan?", to: (beat) => `${beat} Did it fit the plan?` },
-  uncategorized: { from: "Where should this money go?", to: (beat) => `${beat} Where should this money go?` },
-  stale: { from: "That receipt will not file itself. What category?", to: (beat) => `${beat} What category?` },
-  overbudget: { from: "That does not cover itself. How do we cover it?", to: (beat) => `${beat} How do we cover it?` },
-  renewal: { from: "Are you still using it? It does not cancel itself.", to: (beat) => `${beat} Still using it?` },
+  purchase: { from: "Somebody's paying for this one. Did it fit the plan, or did it just walk in?", to: (beat) => `${beat} Did it fit the plan, or did it just walk in?` },
+  uncategorized: { from: "Who left this one laying out here? What category?", to: (beat) => `${beat} What category?` },
+  stale: { from: "That receipt won't file itself. What category?", to: (beat) => `${beat} What category?` },
+  overbudget: { from: "We got one plan. Where's it coming from?", to: (beat) => `${beat} Where's it coming from?` },
+  renewal: { from: "You still using it, or is it just sitting there?", to: (beat) => `${beat} You still using it, or is it just sitting there?` },
 };
 
 /** Puts a beat into a check-in. Undefined when the template has changed. */

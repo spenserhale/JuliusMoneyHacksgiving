@@ -36,7 +36,7 @@ test("Slack nudge uses the configured DM and sends only a count and private inbo
     expect(new Headers(init?.headers).get("Authorization")).toBeNull();
     expect(JSON.parse(String(init?.body))).toEqual({
       channel: dmId,
-      text: "Julius here. I've got 4 check-ins, and none of this gets cheaper sitting here: "
+      text: "Julius here. Who left 4 check-ins laying out here? None of this gets cheaper: "
         + sprite.SPRITE_ORIGIN + "/",
       unfurl_links: false,
       unfurl_media: false,

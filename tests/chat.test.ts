@@ -173,7 +173,7 @@ test("web chat answers through Ollama and flags an amount that is not in the reg
     expect(page).toContain("Groceries is USD 23.45 over.");
     expect(page).toContain('id="end"');
     expect(seen[0]?.messages.at(-1)?.content).toContain("FACTS");
-    expect(seen[0]?.messages.at(-1)?.content).toContain("USD 23.45");
+    expect(seen[0]?.messages.at(-1)?.content).toContain("$23.45");
 
     const invented = await send("Please invent a number", cookie);
     expect(invented.status).toBe(303);
@@ -384,24 +384,24 @@ test("chat page has no duplicate desktop New chat button and renders rich shadcn
     "Corner Market is the biggest charge on the register.",
     "",
     "```tidbits",
-    "Top charge | USD 58.40 | Corner Market",
-    "Over budget | USD 23.45 | Groceries",
-    "Most room left | USD 45.00 | Dining",
+    "Top charge | $58.40 | Corner Market",
+    "Over budget | $23.45 | Groceries",
+    "Most room left | $45.00 | Dining",
     "```",
     "",
     "| Payee | Date | Amount | Status |",
     "| --- | --- | ---: | --- |",
-    "| Corner Market | 2026-11-25 | USD 58.40 | Over |",
-    "| Juniper Books | 2026-11-24 | USD 18.99 | No category |",
+    "| Corner Market | Nov 25 | $58.40 | Over |",
+    "| Juniper Books | Nov 24 | $18.99 | No category |",
     "",
     "```chart",
     "title: November spending",
-    "Corner Market | USD 58.40 | over",
-    "Juniper Books | USD 18.99 | neutral",
-    "Daybreak Cafe | USD 12.75 | neutral",
+    "Corner Market | $58.40 | over",
+    "Juniper Books | $18.99 | neutral",
+    "Daybreak Cafe | $12.75 | neutral",
     "```",
     "",
-    "> **Groceries** is over by USD 23.45.",
+    "> **Groceries** is over by $23.45.",
   ].join("\n");
 
   const page = renderChat({
@@ -419,7 +419,7 @@ test("chat page has no duplicate desktop New chat button and renders rich shadcn
 
   // Rich shadcn UI slots render properly.
   expect(page).toContain('data-slot="tidbits"');
-  expect(page).toContain('data-slot="tidbit-value">USD 58.40<');
+  expect(page).toContain('data-slot="tidbit-value">$58.40<');
   expect(page).toContain('data-slot="table-wrap"');
   expect(page).toContain('data-slot="table"');
   expect(page).toContain('data-slot="badge" data-tone="over">Over<');
@@ -466,15 +466,15 @@ test("chat page has no duplicate desktop New chat button and renders rich shadcn
 
   // Grounding for web chat allows rich blocks with verbatim FACTS numbers and rejects links, HTML, or invented numbers.
   const facts = [
-    "Today is 2026-11-30. Budget month 2026-11.",
-    "Category Groceries: USD 23.45 over.",
-    "Category Dining: USD 45.00 left.",
-    "2026-11-25: USD 58.40 at Corner Market, Groceries.",
-    "2026-11-24: USD 18.99 at Juniper Books, no category.",
-    "2026-11-20: USD 12.75 at Daybreak Cafe, no category.",
+    "Today is Nov 30, 2026. Budget month November.",
+    "Category Groceries: $23.45 over.",
+    "Category Dining: $45.00 left.",
+    "Nov 25: $58.40 at Corner Market, Groceries.",
+    "Nov 24: $18.99 at Juniper Books, no category.",
+    "Nov 20: $12.75 at Daybreak Cafe, no category.",
   ].join("\n");
   expect(isGroundedThread(richReply, facts)).toBeTrue();
-  expect(isGroundedThread(`${richReply}\nTotal: USD 90.14`, facts)).toBeFalse();
+  expect(isGroundedThread(`${richReply}\nTotal: $90.14`, facts)).toBeFalse();
   expect(isGroundedThread("See https://example.com.", facts)).toBeFalse();
-  expect(isGroundedThread("<b>Groceries</b> is USD 23.45 over.", facts)).toBeFalse();
+  expect(isGroundedThread("<b>Groceries</b> is $23.45 over.", facts)).toBeFalse();
 });

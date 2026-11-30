@@ -6,21 +6,21 @@ const entry = (id: string, kind: BudgetEntry["kind"], text: string, changes: Par
   ({ id, kind, text, status: "open", action: null, rationale: null, category: null, ...changes });
 
 test("a ticket stub shows only an amount and date the check-in states", () => {
-  expect(stubOf("USD 18.99 at Juniper Books on 2026-11-24 has no category. Where should this money go?"))
-    .toEqual({ currency: "USD", amount: "18.99", when: "Nov 24" });
-  expect(stubOf("USD 12.75 at Cafe on 5th from 2026-11-20 is still uncategorized after 5 days."))
-    .toEqual({ currency: "USD", amount: "12.75", when: "Nov 20" });
-  expect(stubOf("JPY 1200 at Corner on 2026-11-24. Somebody has to answer for this one."))
-    .toEqual({ currency: "JPY", amount: "1200", when: "Nov 24" });
-  expect(stubOf("Groceries is over by USD 1,023.45 for 2026-11. Last one I see: USD 58.40 at Corner Market on 2026-11-25."))
-    .toEqual({ currency: "USD", amount: "1,023.45", when: "November" });
-  expect(stubOf("Movie Club renews for $14.99 USD on November 29, 2026. Are you still using it?"))
-    .toEqual({ currency: "USD", amount: "14.99", when: "Nov 29" });
-  expect(stubOf("Something else entirely for USD 5.00")).toBeUndefined();
+  expect(stubOf("$18.99 at Juniper Books on Nov 24 has no category. Who left this one laying out here? What category?"))
+    .toEqual({ currency: "$", amount: "18.99", when: "Nov 24" });
+  expect(stubOf("$12.75 at Cafe on 5th from Nov 20 is still sitting here after 5 days."))
+    .toEqual({ currency: "$", amount: "12.75", when: "Nov 20" });
+  expect(stubOf("CHF 1,200.00 at Corner on Nov 24. Somebody's paying for this one."))
+    .toEqual({ currency: "CHF", amount: "1,200.00", when: "Nov 24" });
+  expect(stubOf("Groceries is over by $1,023.45 for November. Last one I see: $58.40 at Corner Market on Nov 25."))
+    .toEqual({ currency: "$", amount: "1,023.45", when: "November" });
+  expect(stubOf("Movie Club renews for $14.99 on Nov 29. You still using it, or is it just sitting there?"))
+    .toEqual({ currency: "$", amount: "14.99", when: "Nov 29" });
+  expect(stubOf("Something else entirely for $5.00")).toBeUndefined();
 });
 
 test("the inbox shares the sidebar with the chat and marks where you are", () => {
-  const html = renderInbox([], [entry("a", "purchase", "USD 5.00 at <b>Shop</b> on 2026-11-24. Did it fit the plan?")], undefined, { catchUp: true });
+  const html = renderInbox([], [entry("a", "purchase", "$5.00 at <b>Shop</b> on Nov 24. Did it fit the plan?")], undefined, { catchUp: true });
   expect(html).toContain('<nav class="views" aria-label="Views">');
   expect(html).toMatch(/<a href="\/" aria-current="page">(?:(?!<\/a>)[\s\S])*Inbox(?:(?!<\/a>)[\s\S])*1 waiting/);
   expect(html).toContain('<a href="/chat">');
@@ -48,7 +48,7 @@ test("an empty desk smiles, and answered check-ins are stamped", () => {
 test("a long category list keeps quick picks and lists the rest", () => {
   const names = ["Books", "Dining", "Fun", "Gas", "Gifts", "Groceries", "Home", "Travel"];
   const notes = new Map([["a", { spoken: null, categories: names, confidence: 0.92, suggested: "Books", ranked: true }]]);
-  const html = renderInbox([], [entry("a", "uncategorized", "USD 5.00 at Shop on 2026-11-24 has no category.")], undefined, { notes });
+  const html = renderInbox([], [entry("a", "uncategorized", "$5.00 at Shop on Nov 24 has no category.")], undefined, { notes });
   expect(html).toContain("Approve Books</button>");
   expect([...html.matchAll(/<button class="chip" name="category" value="([^"]+)"/g)].map(([, name]) => name)).toEqual(["Dining", "Fun", "Gas", "Gifts", "Groceries"]);
   expect([...html.matchAll(/<option value="([^"]+)">/g)].map(([, name]) => name)).toEqual(["Home", "Travel"]);

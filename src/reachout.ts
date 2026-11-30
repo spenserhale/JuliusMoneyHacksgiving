@@ -17,15 +17,15 @@ export function createReachout(config: Config): Reachout | undefined {
 
 export function nudge(count: number): string {
   const message = count === 1
-    ? "I've got 1 check-in, and it does not get cheaper sitting here"
-    : `I've got ${count} check-ins, and none of this gets cheaper sitting here`;
+    ? "Who left 1 check-in laying out here? It doesn't get cheaper"
+    : `Who left ${count} check-ins laying out here? None of this gets cheaper`;
   return `Julius here. ${message}`;
 }
 
 /** Shares the check-in notification's tag, so the phone shows one line. */
 export function catchUpNudge(openCheckIns: number): string {
   const also = openCheckIns === 0 ? "" : openCheckIns === 1 ? " And 1 check-in." : ` And ${openCheckIns} check-ins.`;
-  return `Julius here. I've got one question, and it does not get cheaper sitting here.${also}`;
+  return `Julius here. I got one question. It doesn't get cheaper.${also}`;
 }
 
 function inboxNudge(count: number, origin: string): string {

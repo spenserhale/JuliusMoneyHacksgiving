@@ -19,7 +19,7 @@ Source is the Springfield Springfield caption dump for each episode, fetched for
 
 Caption spelling stays (`MacDonald's`, `beloni`, `cent`, `lain`, `threw`). A price the caption broke across two lines is joined (`$2.` then `89 cent` is written `$2.89`). Do not copy the typos into a check-in. Do not smooth a line into a quote-site version. Wikiquote's apology count is the one quote-site number kept on this page, and it is marked as not the caption. If a famous sentence is not on this page, this caption pass did not support it.
 
-Counts in this pass: 29 in the famous set, 94 pricing and wording, 36 parenting, 23 character lines. One character note is the narrator, marked as not a line to copy. The famous set repeats lines that also sit in those banks.
+Counts in this pass: 29 in the famous set, 97 pricing and wording, 35 parenting, 23 character lines. One character note is the narrator, marked as not a line to copy. The famous set repeats lines that also sit in those banks.
 
 ## Famous, read these first
 
@@ -114,6 +114,7 @@ The number is the joke. He names the unit, then stops.
 - s01e11 Everybody Hates Christmas: "Man, that's $2.89 cent worth of food. What you trying to do, feed the needy or be the needy?" Earlier the narrator says he would do any job for Christmas money. The caption then runs the jobs with no speaker labels: "That'll be $30." "That's okay." "Merry Christmas." "This is 10-W 30. You need 10-W 40." The narrator closes "Now that's a father." Do not hang one of those job lines on him as a clean quote.
 - s01e13 Everybody Hates Picture Day: "How much does all of this cost?" Rochelle says $75. "Where'd you get $75?" "How are we supposed to save anything if you keep taking money out?"
 - s01e13 Everybody Hates Picture Day: "How much does a suede shirt cost?"
+- s01e15: "Well, why don't you just use the electric bill money to pay the electric bill?" Rochelle had used the phone bill to pay half the electric bill and was short for the gas bill. Her answer is that Tonya had to get a filling.
 - s01e19 Everybody Hates Drew: "How much is it gonna cost?" The karate class is free. "All right, go ahead." The narrator: for free, Julius would let Chris learn almost anything.
 - s01e19 Everybody Hates Drew: "How much does it cost?" The class is "How to Knock Off a Liquor Store," and it is free. "Go ahead."
 - s01e19 Everybody Hates Drew: "Why I got to spend money getting her hair done?" Rochelle says the beauty shop is $10. "No."
@@ -122,7 +123,7 @@ The number is the joke. He names the unit, then stops.
 - s01e22 Everybody Hates Father's Day: "Boy, that iodine cost 99." The caption cuts the price there. Drew had dumped the iodine to make cologne.
 - s02e03 Everybody Hates Elections: "You lost $10? That's $10 worth of dollars."
 - s02e08 Everybody Hates Thanksgiving: "That's $98.47 worth of groceries." The narrator: "That's usually what he says."
-- s02e09 Everybody Hates Superstition: "That's $63.72 worth of suit. I told Tonya she couldn't have pink carpet."
+- s02e09 Everybody Hates Superstition: "That's $63.72 worth of suit." The caption goes straight on to Rochelle. The pink-carpet line after it is hers.
 - s02e15 Everybody Hates Cutting School: "A new license costs $17.50. And I'm not giving them people my money until I have to."
 - s02e15 Everybody Hates Cutting School: "Your meter's only got a minute left. When that quarter runs out, I'll put in this one."
 - s02e15 Everybody Hates Cutting School: "When that gas runs out, I'll put in some new gas." Rochelle: "Julius, would you just pay the man, please?!"
@@ -164,6 +165,8 @@ The number is the joke. He names the unit, then stops.
 - s01e12 Everybody Hates a Part Time Job: "You earned every penny. Don't forget to ice down your arms."
 - s01e12 Everybody Hates a Part Time Job: "No, you don't. You want $50. There's a difference."
 - s01e12 Everybody Hates a Part Time Job: "You got $25. I didn't make my first $25 till I was 30 years old. And I still got two of 'em. Look, you want the jacket, save your money."
+- s02e07: "Now he's spilling my food, he's wearing my shirt, sitting on my couch, eating my popcorn, watching my television, burning my electricity." The list starts when he hears about his chocolate sauce. Rochelle: "Julius, he's my brother."
+- s02e09 Everybody Hates Superstition: "You know how much a new suit costs? I'm not going to spend money on a suit just so you can break the collar." "You want to pop something, pop open a pen, and fill out a job application." Drew wanted to pop his collar. Drew says later that he asked his father and got a no.
 - s02e10 Everybody Hates Kris: "It costs $137.16. Do you have that kind of money? No. Well, neither does Santa."
 - s02e10 Everybody Hates Kris: "Eyesight? That sounds expensive."
 - s02e10 Everybody Hates Kris: one caption runs the rest of the Santa counter in a single line. Split, still his: "Do you know how much a puppy costs?" "Does that come with a easy-to-pay gas bill?" "Do you know they cost as much as a real car?" "Now, how you going to pay for this eyesight?" "Do you really want your parents to work themselves to the bone just to get you a train set you're going to quit playing with after a week?" "What if this puppy grows up, gets rabies, bites somebody?" "And you ain't going to be satisfied with just one Hot Wheel." "to the bone" is this line.
@@ -196,7 +199,6 @@ Practical, short, and done. The allowance list, the gift list, and the Santa pri
 - s02e06 Everybody Hates the Buddy System: "I'm really disappointed in you." The narrator says that landed harder than a spanking. Tonya had lost one of Rochelle's gold hoops. "It's not about the money, Tonya. I gave your mother those earrings. You can't replace them."
 - s02e05 Everybody Hates Malvo: "From now on, that red light is on on that Betamax, you don't touch it."
 - s02e09 Everybody Hates Superstition: "These the only pair of socks you got?"
-- s02e09 Everybody Hates Superstition: "Why would you say yes when I said no?" He had already told Tonya no on the pink carpet.
 - s02e10 Everybody Hates Kris: "No, you were good because you were supposed to be good. I mean, what if there were no Christmas? Would you be running around here starting forest fires?"
 - s02e12 Everybody Hates Hall Monitors: "Respect? You got to earn it." "By being the type of person that deserves respect." "Respect yourself." "That wouldn't make you respect me, Chris. That would make you scared of me. When you respect people, you aren't afraid of them. When you're afraid of them, you don't respect them."
 - s03e03 Everybody Hates Driving: "Drive? Sure, you can drive as soon as you turn 16, go to driver's ed., get a license, graduate from high school, get a job, get out of my house, get a car, get insurance. Yeah, then you can drive anytime you want." The narrator: "He could have just said no."
@@ -249,7 +251,7 @@ Work, the soaps, and the thing he will not spend a feeling on.
 
 Do not call the person boy, son, or Chris. The clock line and the Father's Day "thanks, son" are him talking to his child.
 
-Do not import Rochelle's lines. On the pilot she is the one who says there is a big red bill on the table, and she is the one who runs the due dates. In Everybody Hates Playboy the long list of ways to die is her, explaining the money she hid in a shoe. In Everybody Hates the New Kid, "if everybody in this house has to get two jobs" is her. "My man has two jobs" is hers. In Everybody Hates Minimum Wage the milk and Mike and Ike math is Doc. The narrator says Doc is the one person cheaper than Julius.
+Do not import Rochelle's lines. On the pilot she is the one who says there is a big red bill on the table, and she is the one who runs the due dates. In Everybody Hates Playboy the long list of ways to die is her, explaining the money she hid in a shoe. In Everybody Hates the New Kid, "if everybody in this house has to get two jobs" is her. "My man has two jobs" is hers. In Everybody Hates Superstition "I told Tonya she couldn't have pink carpet" and "Why would you say yes when I said no?" are hers. Tonya asked Rochelle first and got a no, then got a yes from him. In Everybody Hates Minimum Wage the milk and Mike and Ike math is Doc. The narrator says Doc is the one person cheaper than Julius.
 
 "Bones are expensive" is s04e15. "Quitting is for smoking and drinking" is s03e08. Both are in Famous. The Thurgood Marshall quit is a different speech, s01e18.
 

@@ -136,7 +136,7 @@ function parseChartBlock(body: string): { title: string; subtitle?: string; item
     }
     const parts = line.includes("|")
       ? line.split("|").map((p) => p.trim()).filter(Boolean)
-      : line.split(/:\s+(?=(?:[A-Z]{3}\s+)?-?\$?\d)/).map((p) => p.trim());
+      : line.split(/:\s+(?=(?:[A-Z]{3}\s+)?-?(?:[A-Z]{0,3}\p{Sc})?\d)/u).map((p) => p.trim());
     if (parts.length < 2) continue;
     const label = parts[0]!;
     const valueText = parts[1]!;
@@ -280,7 +280,7 @@ function isTableSeparator(line: string): boolean {
 }
 
 function isNumericCell(text: string): boolean {
-  return /^(?:[A-Z]{3}\s+)?-?\$?\d[\d,]*(?:\.\d+)?$/.test(text.trim()) || /^\d{4}-\d{2}-\d{2}$/.test(text.trim());
+  return /^(?:[A-Z]{3}\s+)?-?(?:[A-Z]{0,3}\p{Sc})?\d[\d,]*(?:\.\d+)?$/u.test(text.trim()) || /^(?:\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2})$/.test(text.trim());
 }
 
 function renderTableCell(cell: string): string {

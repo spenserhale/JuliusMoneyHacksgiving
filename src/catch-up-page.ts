@@ -1,3 +1,4 @@
+import { spokenDate } from "@julius-money/core";
 import { formatMoney } from "./assistant";
 import type { Answered, CatchUp, CatchUpView, Question, ScopeChoice } from "./catch-up";
 import { escapeHtml } from "./page";
@@ -33,19 +34,19 @@ const styles = `
     .answered form { margin: 0; }
 `;
 
-function ask({ charges, payee, guess }: Question, currency: string): string {
+function ask({ charges, payee, guess }: Question, currency: string, today: string): string {
   const total = formatMoney(currency, charges.reduce((sum, { outflowMinor }) => sum + outflowMinor, 0));
   const [first] = charges;
   if (charges.length === 1) {
     return guess
-      ? `${total} at ${payee} on ${first!.date}. YNAB guessed ${guess.name}. A guess is not a receipt. Is that right?`
-      : `${total} at ${payee} on ${first!.date} has no category. Where should this money go?`;
+      ? `${total} at ${payee} on ${spokenDate(first!.date, today)}. YNAB guessed ${guess.name}. A guess is not a receipt. Is that right?`
+      : `${total} at ${payee} on ${spokenDate(first!.date, today)} has no category. Who left this one laying out here? What category?`;
   }
   const guessed = charges.filter(({ categoryId }) => categoryId !== null).length;
-  if (!guess) return `${charges.length} charges at ${payee}. That's ${total} with no category. Where should this money go?`;
+  if (!guess) return `${charges.length} charges at ${payee}? That's ${total} worth of no category. Where's it go?`;
   return guessed === charges.length
     ? `${charges.length} charges at ${payee}. That's ${total}. YNAB guessed ${guess.name}. A guess is not a receipt. Is that right?`
-    : `${charges.length} charges at ${payee}. That's ${total}. YNAB guessed ${guess.name} for ${guessed} and left ${charges.length - guessed} blank. Where should this money go?`;
+    : `${charges.length} charges at ${payee}. That's ${total}. YNAB guessed ${guess.name} for ${guessed} and left ${charges.length - guessed} blank. Where's it go?`;
 }
 
 function action(name: string, label: string, questionId = "", secondary = true): string {
@@ -55,7 +56,7 @@ function action(name: string, label: string, questionId = "", secondary = true):
   </form>`;
 }
 
-function renderQuestion(question: Question, currency: string, writes: boolean): string {
+function renderQuestion(question: Question, currency: string, today: string, writes: boolean): string {
   const { id, charges, guess, likely, rest } = question;
   const first = guess ? [guess, ...likely.filter((category) => category.id !== guess.id)] : likely;
   // Only a guess earns the filled button. The rest are listed by how often the plan uses them.
@@ -65,11 +66,11 @@ function renderQuestion(question: Question, currency: string, writes: boolean): 
   const groups = [...new Set(others.map(({ group }) => group))];
   const verb = writes ? "File" : "Save";
   return `<li>
-    <p class="ask">${escapeHtml(ask(question, currency))}</p>
+    <p class="ask">${escapeHtml(ask(question, currency, today))}</p>
     ${charges.length > 1 ? `<details class="charges" open>
       <summary>${verb === "File" ? "Your answer files" : "Your answer covers"} these ${charges.length} charges</summary>
       <table>${charges.map(({ date, payee, outflowMinor }) =>
-        `<tr><td>${date}</td><td>${escapeHtml(payee)}</td><td>${formatMoney(currency, outflowMinor)}</td></tr>`).join("")}</table>
+        `<tr><td>${spokenDate(date, today)}</td><td>${escapeHtml(payee)}</td><td>${formatMoney(currency, outflowMinor)}</td></tr>`).join("")}</table>
     </details>` : ""}
     <form method="post" action="/catch-up">
       <input type="hidden" name="question" value="${id}">
@@ -98,8 +99,8 @@ function renderQuestion(question: Question, currency: string, writes: boolean): 
 
 const states: Record<Answered["state"], (answered: Answered) => string> = {
   written: ({ count, payee, category }) => `Filed ${plural(count, "charge")} at ${payee} under ${category}.`,
-  saved: ({ count, payee, category }) => `Wrote down ${category} for ${plural(count, "charge")} at ${payee}. YNAB has not changed.`,
-  waiting: ({ payee, category }) => `YNAB did not pick up. I wrote down ${category} for ${payee} and I'll try again.`,
+  saved: ({ count, payee, category }) => `Wrote down ${category} for ${plural(count, "charge")} at ${payee}. YNAB hasn't changed.`,
+  waiting: ({ payee, category }) => `YNAB didn't pick up. I wrote down ${category} for ${payee} and I'll try again.`,
   changed: ({ payee }) => `${payee} changed in YNAB before I got there. I left it alone.`,
 };
 
@@ -123,7 +124,7 @@ function body(view: CatchUpView): string {
   }
   if (view.kind === "question") {
     return `<p class="muted section-note">Question ${view.number} of ${view.allowance} today. ${tally}</p>
-      <ul>${renderQuestion(view.question, currency, view.writes)}</ul>`;
+      <ul>${renderQuestion(view.question, currency, view.today, view.writes)}</ul>`;
   }
   if (view.kind === "done") return `<ul><li><p class="ask">Nothing left to ask. ${tally} I'm finished.</p></li></ul>`;
   return `<ul><li>

@@ -34,7 +34,7 @@ function fakeProviders() {
       if (state.agentDown) return new Response("down", { status: 503 });
       const asked = body.messages.findLast(({ role }: any) => role === "user").content.split("OWNER MESSAGE\n")[1];
       const tool = body.messages.filter(({ role }: any) => role === "tool").at(-1)?.content;
-      let message: any = { content: "Dining has USD 45.00 left." };
+      let message: any = { content: "Dining has $45.00 left." };
       if (/juniper/i.test(asked)) {
         message = !tool ? { content: "", tool_calls: [call("find_purchases", { payee: "Juniper" })] }
           : tool.startsWith("The owner") ? { content: "Filed it." }
@@ -113,16 +113,16 @@ const about = (sent: Sent[], text: string) => sent.find(({ body }) => body.text?
 test("chat asks first, waits through a restart, and changes the budget only after Approve", () => harness(async ({ say, approvals, press, restart, texts, fake }) => {
   await say(1, "File Juniper under books");
   expect(approvals()).toHaveLength(1);
-  expect(texts()).toEqual(["USD 18.99 at Juniper Books on 2026-11-24. File it under Books? Nothing moves until you say so."]);
+  expect(texts()).toEqual(["$18.99 at Juniper Books on Nov 24. File it under Books? Nothing moves until you say so."]);
   const [ask] = approvals();
   expect(buttons(ask!).every((data) => Buffer.byteLength(data) <= 64)).toBeTrue();
 
   await restart();
   await say(2, "How is dining?");
-  expect(texts().at(-1)).toBe("Dining has USD 45.00 left.");
+  expect(texts().at(-1)).toBe("Dining has $45.00 left.");
   await press(3, buttons(ask!)[0]!, ask!.messageId!);
   await restart();
-  expect(texts().at(-1)).toBe("Filed USD 18.99 at Juniper Books on 2026-11-24 under Books. Saved in Julius. The budget file itself is unchanged.");
+  expect(texts().at(-1)).toBe("Filed $18.99 at Juniper Books on Nov 24 under Books. Saved in Julius. The budget file itself is unchanged.");
   const after = fake.sent.length;
   await press(4, buttons(ask!)[0]!, ask!.messageId!);
   expect(fake.sent.slice(after).map(({ method, body }) => [method, body.text])).toContainEqual(["answerCallbackQuery", "That one is already settled."]);
@@ -132,7 +132,7 @@ test("chat asks first, waits through a restart, and changes the budget only afte
 test("Deny changes nothing, and a button only works on its own message", () => harness(async ({ say, approvals, press, texts, fake }) => {
   await say(1, "Take 23.45 from dining for groceries");
   const [ask] = approvals();
-  expect(ask!.body.text).toBe("USD 23.45 out of Dining and into Groceries. That leaves Dining with USD 21.55. Do it?");
+  expect(ask!.body.text).toBe("$23.45 out of Dining and into Groceries. That leaves Dining with $21.55. Do it?");
   await press(2, buttons(ask!)[0]!, 555);
   expect(fake.sent.at(-1)!.body.text).toBe("That one is already settled.");
   await press(3, buttons(ask!)[1]!, ask!.messageId!);
@@ -145,10 +145,10 @@ test("a category button files the purchase, and the next wake sees it filed", ()
   await wake();
   const books = about(fake.sent, "Juniper Books");
   await press(1, buttons(books)[2]!, books.messageId!);
-  expect(texts().at(-1)).toStartWith("Filed USD 18.99 at Juniper Books on 2026-11-24 under Books.");
+  expect(texts().at(-1)).toStartWith("Filed $18.99 at Juniper Books on Nov 24 under Books.");
   expect(fake.sent.find(({ method }) => method === "editMessageText")!.body.text).toBe("card\n\nFiling it under Books");
   await wake();
-  expect(texts().some((text) => text.startsWith("USD 18.99 at Juniper Books on 2026-11-24. Somebody"))).toBeTrue();
+  expect(texts().some((text) => text.startsWith("$18.99 at Juniper Books on Nov 24. Somebody"))).toBeTrue();
 }));
 
 test("a reply to an over-budget card becomes a move the owner approves, and the card then clears", () => harness(async ({ wake, fake, say, approvals, press, texts }) => {
@@ -156,7 +156,7 @@ test("a reply to an over-budget card becomes a move the owner approves, and the 
   await say(1, "take it from dining", about(fake.sent, "Groceries is over").messageId);
   expect(texts().at(-1)).toBe("Wrote it down.");
   await press(2, buttons(approvals()[0]!)[0]!, approvals()[0]!.messageId!);
-  expect(texts().at(-1)).toStartWith("Moved USD 23.45 from Dining to Groceries.");
+  expect(texts().at(-1)).toStartWith("Moved $23.45 from Dining to Groceries.");
   await say(3, "/check");
   await say(4, "/inbox");
   expect(texts().at(-1)).not.toContain("Groceries is over");
@@ -186,13 +186,13 @@ test("a model that stays down gets one retry, then a plain answer", () => harnes
 test("the web inbox approves, shows the result, and the activity page shows the run", () => harness(async ({ post, page }) => {
   const ask = await post("/chat", { message: "Take 23.45 from dining" });
   expect(ask.status).toBe(303);
-  expect(await page()).toContain("USD 23.45 out of Dining and into Groceries.");
+  expect(await page()).toContain("$23.45 out of Dining and into Groceries.");
   const id = (await page()).match(/action="\/approvals\/([a-f\d-]{36})"/)![1]!;
   expect((await post(`/approvals/${id}`, { decision: "maybe" })).status).toBe(400);
   expect((await post("/approvals/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", { decision: "approve" })).status).toBe(404);
   expect((await post(`/approvals/${id}`, { decision: "approve" })).status).toBe(303);
   const inbox = await page();
-  expect(inbox).toContain("Moved USD 23.45 from Dining to Groceries. Saved in Julius.");
+  expect(inbox).toContain("Moved $23.45 from Dining to Groceries. Saved in Julius.");
   expect(inbox).not.toContain(`action="/approvals/${id}"`);
   const activity = await page("/activity");
   for (const text of ["web chat", "propose_move", "asked the owner", "change made", "220 tokens"]) expect(activity).toContain(text);

@@ -16,6 +16,7 @@ export interface RenewalNotice {
 export { isRenewalNotice, renewalCheckInKey, selectDueRenewalCheckIns } from "./renewal-check-ins";
 export { callName } from "./call-name";
 export { currencyMinorDigits } from "./currency";
+export { spokenDate, spokenMoney, spokenMonth } from "./spoken";
 export type { RenewalCheckIn, RenewalCheckInOptions } from "./renewal-check-ins";
 export { budgetCheckIns, validateBudgetSnapshot } from "./budget-check-ins";
 export type { BudgetSnapshot } from "./budget-check-ins";

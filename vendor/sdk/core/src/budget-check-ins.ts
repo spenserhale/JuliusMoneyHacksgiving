@@ -1,5 +1,6 @@
 import { millisecondsPerDay, parseCalendarDate } from "./calendar";
-import { currencyMinorDigits, isCurrencyCode } from "./currency";
+import { isCurrencyCode } from "./currency";
+import { spokenDate, spokenMoney, spokenMonth } from "./spoken";
 
 export interface BudgetSnapshot {
   currency: string;
@@ -81,12 +82,6 @@ export function validateBudgetSnapshot(value: unknown): BudgetSnapshot {
   return { currency, month, transactions: checkedTransactions, categories: checkedCategories };
 }
 
-function formatMinor(amountMinor: number, currency: string, digits: number): string {
-  if (digits === 0) return `${currency} ${amountMinor}`;
-  const padded = String(amountMinor).padStart(digits + 1, "0");
-  return `${currency} ${padded.slice(0, -digits)}.${padded.slice(-digits)}`;
-}
-
 function compareText(left: string, right: string): number {
   if (left === right) return 0;
   return left < right ? -1 : 1;
@@ -100,10 +95,7 @@ export function budgetCheckIns(snapshot: BudgetSnapshot, today: string): CheckIn
   const { currency, month, transactions, categories } = validateBudgetSnapshot(snapshot);
   if (month !== today.slice(0, 7)) return [];
 
-  const digits = currencyMinorDigits(currency)
-    ?? new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits
-    ?? 2;
-  const money = (amount: number) => formatMinor(amount, currency, digits);
+  const money = (amount: number) => spokenMoney(amount, currency);
   const spending = transactions
     .filter(({ date, outflowMinor }) => date.startsWith(month) && date <= today && outflowMinor > 0)
     .sort((left, right) => compareText(right.date, left.date) || compareText(left.id, right.id));
@@ -122,13 +114,13 @@ export function budgetCheckIns(snapshot: BudgetSnapshot, today: string): CheckIn
     let text: string;
     if (categoryId === null && ageDays >= 3) {
       kind = "stale";
-      text = `${amount} at ${place} from ${date} is still uncategorized after ${ageDays} days. That receipt will not file itself. What category?`;
+      text = `${amount} at ${place} from ${spokenDate(date)} is still sitting here after ${ageDays} days. That receipt won't file itself. What category?`;
     } else if (categoryId === null) {
       kind = "uncategorized";
-      text = `${amount} at ${place} on ${date} has no category. Where should this money go?`;
+      text = `${amount} at ${place} on ${spokenDate(date)} has no category. Who left this one laying out here? What category?`;
     } else if (ageDays < 3) {
       kind = "purchase";
-      text = `${amount} at ${place} on ${date}. Somebody has to answer for this one. Did it fit the plan?`;
+      text = `${amount} at ${place} on ${spokenDate(date)}. Somebody's paying for this one. Did it fit the plan, or did it just walk in?`;
     } else {
       continue;
     }
@@ -140,12 +132,12 @@ export function budgetCheckIns(snapshot: BudgetSnapshot, today: string): CheckIn
 
     const latest = latestByCategory.get(id);
     const context = latest
-      ? ` Last one I see: ${money(latest.outflowMinor)} at ${latest.payee.trim() || "an unknown payee"} on ${latest.date}.`
+      ? ` Last one I see: ${money(latest.outflowMinor)} at ${latest.payee.trim() || "an unknown payee"} on ${spokenDate(latest.date)}.`
       : "";
     checkIns.push({
       key: JSON.stringify(["budget", "overbudget", month, id]),
       kind: "overbudget",
-      text: `${name} is over by ${money(-availableMinor)} for ${month}.${context} That does not cover itself. How do we cover it?`,
+      text: `${name} is over by ${money(-availableMinor)} for ${spokenMonth(month)}.${context} We got one plan. Where's it coming from?`,
     });
   }
 

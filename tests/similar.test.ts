@@ -30,9 +30,9 @@ test("a new Chevron matches other Chevron locations and not a different merchant
   const prompts = budgetCheckIns(snapshot, "2026-11-25");
   const [card] = await annotatePurchases(snapshot, prompts);
   expect(prompts.map(({ kind }) => kind)).toEqual(["uncategorized"]);
-  expect(card?.text).toStartWith("USD 42.88 at CHEVRON 0203841 on 2026-11-24 has no category.");
-  expect(card?.text).toContain("Similar categorized purchases:\n- CHEVRON 0099122 on 2026-11-02 was Transportation (");
-  expect(card?.text).toContain("CHEVRON #4411 SAN JOSE on 2026-11-08 was Transportation (");
+  expect(card?.text).toStartWith("$42.88 at CHEVRON 0203841 on Nov 24 has no category.");
+  expect(card?.text).toContain("Similar categorized purchases:\n- CHEVRON 0099122 on Nov 2 was Transportation (");
+  expect(card?.text).toContain("CHEVRON #4411 SAN JOSE on Nov 8 was Transportation (");
   expect(card?.text).toContain("These look like Transportation.");
   expect(card?.text).not.toContain("SHELL");
   expect(card?.text).not.toContain("NETFLIX");
@@ -75,7 +75,7 @@ test("Pinecone is asked by index name and a failed search keeps the local match"
   }, gateway);
   const prompts = budgetCheckIns(snapshot, "2026-11-25");
   const [card] = await annotatePurchases(snapshot, prompts, pinecone);
-  expect(card?.text).toContain("CHEVRON 0099122 on 2026-11-02 was Transportation (0.93)");
+  expect(card?.text).toContain("CHEVRON 0099122 on Nov 2 was Transportation (0.93)");
   expect(card?.text).not.toContain("SHELL");
   expect(calls).toEqual([
     "GET /v1/gateway/pinecone/conn_pine/indexes/julius-hacksgiving",

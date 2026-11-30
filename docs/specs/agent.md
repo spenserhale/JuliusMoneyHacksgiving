@@ -37,10 +37,10 @@ A category the owner presses or types is their decision, so it is filed without 
 
 | Situation | Sentence |
 | --- | --- |
-| File a purchase | USD 18.99 at Juniper Books on 2026-11-24. File it under Books? Nothing moves until you say so. |
-| Move money | USD 23.45 out of Dining and into Groceries. That leaves Dining with USD 21.55. Do it? |
+| File a purchase | $18.99 at Juniper Books on Nov 24. File it under Books? Nothing moves until you say so. |
+| Move money | $23.45 out of Dining and into Groceries. That leaves Dining with $21.55. Do it? |
 | Keep a renewal | Keep Movie Club this month? I only write down a yes. |
-| Done | Moved USD 23.45 from Dining to Groceries. Saved in YNAB. |
+| Done | Moved $23.45 from Dining to Groceries. Saved in YNAB. |
 | Changed elsewhere | That purchase was filed somewhere else since I asked. I left it alone. |
 
 ## Checked against live models

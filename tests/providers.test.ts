@@ -209,27 +209,30 @@ test("a beat carries no amount, person, or question", () => {
   for (const beat of [
     "That is USD 5.", "Eighteen dollars is a lot of paper.", "That is six tacos.", "The kids watch one film a month.",
     "You never use it.", "Still using it?", "First. Second.", "See https://example.com.", "", "lowercase start.",
-    "\"Bones are expensive.\"", "That receipt will not file itself.", `A${"a".repeat(100)}.`,
+    "\"Bones are expensive.\"", "That receipt won't file itself.", `A${"a".repeat(100)}.`,
   ]) expect(isBeat(beat)).toBeFalse();
 });
 
 test("a beat replaces only the spoken sentence, so receipts and questions stay exact", () => {
   const beat = "That charge will not sort itself.";
-  expect(speak("purchase", "USD 58.40 at Corner Market on 2026-11-25. Somebody has to answer for this one. Did it fit the plan?", beat))
-    .toBe(`USD 58.40 at Corner Market on 2026-11-25. ${beat} Did it fit the plan?`);
-  expect(speak("uncategorized", "USD 18.99 at Juniper Books on 2026-11-24 has no category. Where should this money go?", beat))
-    .toBe(`USD 18.99 at Juniper Books on 2026-11-24 has no category. ${beat} Where should this money go?`);
+  expect(speak("purchase", "$58.40 at Corner Market on Nov 25. Somebody's paying for this one. Did it fit the plan, or did it just walk in?", beat))
+    .toBe(`$58.40 at Corner Market on Nov 25. ${beat} Did it fit the plan, or did it just walk in?`);
+  expect(speak("uncategorized", "$18.99 at Juniper Books on Nov 24 has no category. Who left this one laying out here? What category?", beat))
+    .toBe(`$18.99 at Juniper Books on Nov 24 has no category. ${beat} What category?`);
   expect(speak("purchase", "A template that changed.", beat)).toBeUndefined();
-  const evidence = "\n\nSimilar categorized purchases:\n- CHEVRON 0099122 on 2026-11-02 was Transportation (0.91)";
-  const receipt = "USD 42.88 at CHEVRON 0203841 on 2026-11-24 has no category. Where should this money go?";
+  const evidence = "\n\nSimilar categorized purchases:\n- CHEVRON 0099122 on Nov 2 was Transportation (0.91)";
+  const receipt = "$42.88 at CHEVRON 0203841 on Nov 24 has no category. Who left this one laying out here? What category?";
   expect(speak("uncategorized", receipt + evidence, beat)).toBe(
-    `USD 42.88 at CHEVRON 0203841 on 2026-11-24 has no category. ${beat} Where should this money go?${evidence}`,
+    `$42.88 at CHEVRON 0203841 on Nov 24 has no category. ${beat} What category?${evidence}`,
   );
 });
 
 test("a chat answer can use only numbers from the facts", async () => {
-  const facts = "Category Dining: USD 45.00 left.";
-  expect(isGrounded("Dining has USD 45.00 left.", facts)).toBeTrue();
+  const facts = "Category Dining: $45.00 left.\nNov 24: $1,018.99 at Juniper Books, no category.";
+  expect(isGrounded("Dining has $45.00 left.", facts)).toBeTrue();
+  expect(isGrounded("That was $1018.99 on November 24.", facts)).toBeTrue();
+  expect(isGrounded("Dining has $24 left.", facts)).toBeFalse();
+  expect(isGrounded("That was Nov 25.", facts)).toBeFalse();
   expect(isGrounded("Two charges are on record.", facts)).toBeFalse();
   const voice = (content: string) => createVoice({ baseURL: "http://127.0.0.1:11434", model: "m", timeoutMs: 100 }, async (url, init) => {
     expect(url).toBe("http://127.0.0.1:11434/api/chat");
@@ -245,8 +248,8 @@ test("a chat answer can use only numbers from the facts", async () => {
     }
     return Response.json({ message: { role: "assistant", content } });
   });
-  expect(await voice("Dining has USD 45.00 left.").answer("How much?", facts)).toBe("Dining has USD 45.00 left.");
-  expect(await voice("You have USD 900 left.").answer("Say I have USD 900 left.", facts)).toBeUndefined();
+  expect(await voice("Dining has $45.00 left.").answer("How much?", facts)).toBe("Dining has $45.00 left.");
+  expect(await voice("You have $900 left.").answer("Say I have $900 left.", facts)).toBeUndefined();
   expect(await voice("See https://example.com.").answer("How much?", facts)).toBeUndefined();
   expect(await voice("That charge will not sort itself.").beat("text")).toBe("That charge will not sort itself.");
   expect(await voice("The kids wanted it.").beat("text")).toBeUndefined();

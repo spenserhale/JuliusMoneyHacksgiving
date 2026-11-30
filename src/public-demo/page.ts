@@ -42,19 +42,20 @@ function renderStory(story: Story, clip: Clip, waiting: number): string {
   </section>`;
 }
 
-/** What he says in the hero, and what his face does with it. Each line is the question that ends his clip's prompt. */
+/** What he says in the hero, and what his face does with it. Each line is one or two sentences of his clip's prompt. */
 function heroLines(clips: ReturnType<typeof createClips>, { subscriptions, reallocation, goals }: ReturnType<typeof createSavingsDemo>) {
-  const question = (id: StoryId) => {
-    const text = clips[id].prompt?.split(/(?<=[.?!]) /).at(-1);
-    if (!text?.endsWith("?")) throw new Error(`The ${id} prompt must end with its question.`);
-    return text;
+  const sentences = (id: StoryId) => {
+    const all = clips[id].prompt?.split(/(?<=[.?!]) /) ?? [];
+    if (!all.at(-1)?.endsWith("?")) throw new Error(`The ${id} prompt must end with its question.`);
+    return all;
   };
+  const question = (id: StoryId) => sentences(id).at(-1)!;
   const renewal = subscriptions.rows.at(-1)!;
-  const lines: { label: string; question: string; cues: Cue[] }[] = [
-    { label: "Julius has entered the chat", question: question("delivery"), cues: [[0, "welcome"], [1300, "skeptical"]] },
-    { label: `${renewal.service} renews for ${renewal.amount}`, question: question("streaming"), cues: [[0, "thinking"], [1900, "skeptical"]] },
-    { label: `${reallocation.over.name} is over by ${reallocation.over.amount}`, question: question("reallocation"), cues: [[0, "surprised"], [1500, "concerned"]] },
-    { label: `On budget, ${goals.total} left`, question: question("goals"), cues: [[0, "neutral"], [900, "pleased"]] },
+  const lines: { label: string; said: string; cues: Cue[] }[] = [
+    { label: "Julius has entered the chat", said: sentences("delivery").at(-2)!, cues: [[0, "welcome"], [1300, "skeptical"]] },
+    { label: `${renewal.service} renews for ${renewal.amount}`, said: question("streaming"), cues: [[0, "thinking"], [1900, "skeptical"]] },
+    { label: `${reallocation.over.name} is over by ${reallocation.over.amount}`, said: sentences("reallocation").slice(-2).join(" "), cues: [[0, "surprised"], [1500, "concerned"]] },
+    { label: `On budget, ${goals.total} left`, said: question("goals"), cues: [[0, "neutral"], [900, "pleased"]] },
   ];
   return lines;
 }
@@ -62,8 +63,8 @@ function heroLines(clips: ReturnType<typeof createClips>, { subscriptions, reall
 export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): string {
   const { sampleDate, delivery, subscriptions, reallocation, goals, data } = demo;
   const clips = createClips(demo);
-  const quotes = heroLines(clips, demo).map(({ label, question, cues }, index) =>
-    `<div class="quote-line" data-cues="${cueList(cues)}"${index ? "" : " data-current"}><span class="small-label">${label}</span><p>“${question}”</p></div>`).join("");
+  const quotes = heroLines(clips, demo).map(({ label, said, cues }, index) =>
+    `<div class="quote-line" data-cues="${cueList(cues)}"${index ? "" : " data-current"}><span class="small-label">${label}</span><p>“${said}”</p></div>`).join("");
   const canonical = "https://hacksgiving.julius.money/";
   const repository = "https://github.com/spenserhale/JuliusMoneyHacksgiving";
   const description = "Meet Julius Money: a stern, practical voice for keeping more of your money. See delivery, subscription, and over-budget check-ins, the month that gets a smile out of him, and charts in the chat.";

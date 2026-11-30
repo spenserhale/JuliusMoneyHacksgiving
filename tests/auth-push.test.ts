@@ -378,7 +378,7 @@ test("Web Push subscribes, delivers encrypted wake reachouts to /chat, and prune
     ) as { title: string; body: string; url: string; tag: string };
     expect(decrypted).toEqual({
       title: "Julius Money",
-      body: "Julius here. I've got 5 check-ins, and none of this gets cheaper sitting here",
+      body: "Julius here. Who left 5 check-ins laying out here? None of this gets cheaper",
       url: "/chat",
       tag: "julius-check-in",
     });

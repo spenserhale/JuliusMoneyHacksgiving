@@ -33,10 +33,9 @@ test("authorized concurrent wakes create one prompt and Keep survives a server r
 
     const page = await inbox();
     expect(page).toContain("Movie Club");
-    expect(page).toContain("$14.99 USD");
+    expect(page).toContain("$14.99 on Nov 29.");
     expect(page).toContain("a penny short of taco number 6");
-    expect(page).toContain("November 29, 2026");
-    expect(page).toContain("Are you still using");
+    expect(page).toContain("You still using it, or is it just sitting there?");
     expect(page).not.toContain("fictional-household");
     expect(page).not.toContain("accounts.json");
     const keepPath = page.match(/action="(\/keep\/[\w-]+)"/)?.[1];
@@ -60,7 +59,7 @@ test("authorized concurrent wakes create one prompt and Keep survives a server r
     const saved = await inbox();
     expect(saved).toContain("Kept this month");
     expect(saved).not.toContain("Keep this month");
-    expect(saved.match(/\$14\.99 USD/g)).toHaveLength(1);
+    expect(saved.match(/\$14\.99 on Nov 29/g)).toHaveLength(1);
   } finally {
     await app.close();
     await rm(directory, { recursive: true, force: true });

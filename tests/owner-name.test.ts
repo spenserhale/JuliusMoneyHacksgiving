@@ -47,9 +47,9 @@ async function prompts(ownerName?: string) {
     sent.push(JSON.parse(String(init?.body)).messages);
     return Response.json({ message: { content: "Groceries." } });
   }, ownerName);
-  await voice.answer("Where?", "Category Groceries: USD 1.00 left.");
-  await voice.thread("Where?", "Category Groceries: USD 1.00 left.", []);
-  await voice.beat("USD 5.00 at Shop on 2026-11-24. Somebody has to answer for this one. Did it fit the plan?");
+  await voice.answer("Where?", "Category Groceries: $1.00 left.");
+  await voice.thread("Where?", "Category Groceries: $1.00 left.", []);
+  await voice.beat("$5.00 at Shop on Nov 24. Somebody's paying for this one. Did it fit the plan, or did it just walk in?");
   return sent.map((messages) => ({ system: messages[0]!.content, rest: messages.slice(1).map(({ content }) => content).join("\n") }));
 }
 

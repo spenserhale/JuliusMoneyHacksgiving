@@ -43,7 +43,7 @@ test("submission and web routes work without creating an owner inbox", () => wit
   expect(delivery.status).toBe(200);
   expect(delivery.headers.get("Content-Type")).toContain("text/html");
   const story = await delivery.text();
-  expect(story).toContain("USD 22.00 at DoorDash on 2026-11-25");
+  expect(story).toContain("$22.00 at DoorDash on Nov 25");
   expect(story).toContain("Pinecone <span>not called</span>");
   expect((await fetch(app.origin + "/stories/reallocation/")).status).toBe(200);
   expect((await fetch(app.origin + "/stories/streaming")).status).toBe(200);
@@ -66,7 +66,7 @@ test("submission and web routes work without creating an owner inbox", () => wit
   expect(response.status).toBe(200);
   expect(web).toContain("Local preview");
   expect(web).toContain("Movie Club");
-  expect(web).toContain("USD 18.99 at Juniper Books");
+  expect(web).toContain("$18.99 at Juniper Books");
   expect(web).toContain("Live replies are not connected");
   expect(web).toContain('id="demo-reset"');
   expect(web).not.toContain('action="/web/chat');
@@ -101,7 +101,7 @@ test("web questions use the configured voice and register with same-origin valid
     expect(html).toContain('id="chat-face-status"');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.question).toBe("Where am I over?");
-    expect(calls[0]?.facts).toContain("Category Groceries: USD 23.45 over.");
+    expect(calls[0]?.facts).toContain("Category Groceries: $23.45 over.");
     expect(calls[0]?.facts).toContain("Movie Club");
   }, { beat: async () => undefined, answer: async (question, facts) => {
     calls.push({ question, facts });
@@ -312,7 +312,7 @@ test("standalone judge mode uses only the fixture and Sprites Ollama gateway, wi
     expect(new Headers(init?.headers).has("Authorization")).toBe(false);
     const body = JSON.parse(String(init?.body));
     expect(body.model).toBe("clef");
-    expect(body.messages[1]?.content).toContain("Category Groceries: USD 23.45 over.");
+    expect(body.messages[1]?.content).toContain("Category Groceries: $23.45 over.");
     calls += 1;
     return Response.json({ message: { content: "Groceries is USD 23.45 over." } });
   }, { preconnect: fetch.preconnect }));

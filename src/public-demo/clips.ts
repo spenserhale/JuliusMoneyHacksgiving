@@ -43,6 +43,8 @@ export interface Clip {
   /** Julius's question. Absent when you ask first. */
   prompt?: string;
   reply: string;
+  /** Scripted for the clip, after the saved reply. The app stops at the saved reply. */
+  closer?: string;
   /** A chat answer with tables and charts, instead of the saved reply. */
   answer?: string;
   /** What the slip shows once the answer is in. */
@@ -53,6 +55,10 @@ export interface Clip {
 
 /** The reply Julius already gives when he saves an answer. */
 export const savedReply = "Wrote it down.";
+
+function closing({ closer }: Clip): string {
+  return closer ? `${savedReply} ${closer}` : savedReply;
+}
 
 function attribute(value: string): string {
   return escapeHtml(value).replaceAll('"', "&quot;");
@@ -109,7 +115,7 @@ export function renderClip(clip: Clip, caption: string, waiting = 0): string {
   const name = `clip-${clip.id}`;
   const description = [
     clip.opening, clip.prompt && `Julius: ${clip.prompt}`, `${demoName}: ${clip.reply}`,
-    clip.answer ? undefined : `Julius: ${savedReply}`, clip.ending,
+    clip.answer ? undefined : `Julius: ${closing(clip)}`, clip.ending,
   ].filter(Boolean).join(" ");
   const thinking = '<p class="clip-julius clip-thinking"><i></i><i></i><i></i><span>Checking the ledger…</span></p>';
   const you = `<p class="clip-you in-61">${escapeHtml(clip.reply)}</p>`;
@@ -123,7 +129,7 @@ export function renderClip(clip: Clip, caption: string, waiting = 0): string {
               ${you}
               <div class="clip-answer">
                 ${thinking}
-                <p class="clip-julius in-74">${savedReply}</p>
+                <p class="clip-julius in-74">${escapeHtml(closing(clip))}</p>
               </div>`;
   return `<figure class="clip ${name}" data-clip data-cues="${cueList(clip.cues)}">
       <div class="clip-view" role="img" aria-label="${attribute(description)}">
@@ -143,7 +149,7 @@ ${rows.length ? `          <div class="clip-slip in-${first}">
 ` : ""}          <div class="clip-canvas">
             <p class="clip-head"><b>Chat</b></p>
             <div class="clip-thread">
-              <p class="clip-empty"><b>Welcome, ${demoName}.</b><span>Ask about the money. I read the register and answer from it. I do not change the budget.</span></p>
+              <p class="clip-empty"><b>Welcome, ${demoName}.</b><span>Ask about the money. I read the register and answer from it. I don't change the budget.</span></p>
               ${thread}
             </div>
             <div class="clip-composer">
@@ -181,6 +187,7 @@ export function createClips(
       ],
       prompt: required(budget.find(({ text }) => text.includes(delivery.payee))?.text, "DoorDash prompt"),
       reply: "I’m cooking next time.",
+      closer: "Make enough for lunch.",
     },
     streaming: {
       id: "streaming",
@@ -194,6 +201,7 @@ export function createClips(
       ],
       prompt: required(renewals[0]?.text, "HBO prompt"),
       reply: "Keep it. I’m mid-series.",
+      closer: "Go ahead, finish your stories.",
     },
     reallocation: {
       id: "reallocation",
@@ -212,6 +220,7 @@ export function createClips(
       ],
       prompt: required(budget.find(({ kind }) => kind === "overbudget")?.text, "gas prompt"),
       reply: `Take it from ${reallocation.chosen.name}.`,
+      closer: "Now go move it.",
       ending: `After you move ${reallocation.over.amount}, gas is covered and ${reallocation.chosen.name} has ${reallocation.chosen.remaining} left.`,
     },
     goals: {
@@ -223,6 +232,7 @@ export function createClips(
       rows: goals.rows.map(({ name, left }) => ({ label: name, amount: left, checked: true })),
       prompt: goals.text,
       reply: "Savings. All of it.",
+      closer: "Don't touch it.",
       pleased: true,
     },
     data: {

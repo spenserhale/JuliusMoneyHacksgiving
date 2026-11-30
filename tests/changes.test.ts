@@ -18,16 +18,18 @@ test("money is read and written without floating point", () => {
   expect(["0", "-5", "23.456", "1e3", "lots", "", undefined].map((text) => parseMoney("USD", text))).toEqual(Array(7).fill(undefined));
   expect(parseMoney("JPY", "500")).toBe(500);
   expect(amountsIn("USD", "Move $1,200.50, not 5, by 2026-11-25")).toEqual([120050, 500]);
-  expect(formatMoney("USD", -5)).toBe("USD -0.05");
+  expect(amountsIn("USD", "Cover the Nov 24th charge with 23.45")).toEqual([2345]);
+  expect([parseMoney("USD", "$1,450.00"), parseMoney("CAD", "CA$1,450.00")]).toEqual([145000, 145000]);
+  expect(formatMoney("USD", -5)).toBe("-$0.05");
 });
 
 test("a change is built only from a purchase and category the records hold", () => {
   expect(categoryChange(budget, "bookshop-2026-11-24", "books")).toEqual({
     change: {
       kind: "categorize", month: "2026-11", transactionId: "bookshop-2026-11-24", fromCategoryId: null,
-      toCategoryId: "books", toCategory: "Books", purchase: "USD 18.99 at Juniper Books on 2026-11-24",
+      toCategoryId: "books", toCategory: "Books", purchase: "$18.99 at Juniper Books on Nov 24",
     },
-    text: "USD 18.99 at Juniper Books on 2026-11-24. File it under Books? Nothing moves until you say so.",
+    text: "$18.99 at Juniper Books on Nov 24. File it under Books? Nothing moves until you say so.",
   });
   expect(categoryChange(budget, "bookshop-2026-11-24", "Yachts")).toBeUndefined();
   expect(categoryChange(budget, "missing", "Books")).toBeUndefined();
@@ -41,7 +43,7 @@ test("the overlay applies approved changes to its own month and source, once", a
   for (let time = 0; time < 2; time += 1) {
     await overlay.apply(file, undefined, "approval-1");
     expect((await overlay.apply(move, undefined, "approval-2")).text)
-      .toBe("Moved USD 23.45 from Dining to Groceries. Saved in Julius. The budget file itself is unchanged.");
+      .toBe("Moved $23.45 from Dining to Groceries. Saved in Julius. The budget file itself is unchanged.");
   }
   const projected = overlay.project(budget);
   expect(projected.transactions.find(({ id }) => id === "bookshop-2026-11-24")!.categoryId).toBe("books");
@@ -56,8 +58,8 @@ test("the overlay applies approved changes to its own month and source, once", a
   expect(overlay.project({ ...budget, month: "2026-12" }).categories).toEqual(budget.categories);
   expect(new ChangeOverlay(db, "other", async () => budget).project(budget)).toBe(budget);
 
-  // Dining has USD 21.55 left after the first move, so a second one finds the money gone.
-  expect(await overlay.apply(move, undefined, "approval-3")).toEqual({ applied: false, text: "Dining no longer has USD 23.45. I moved nothing." });
+  // Dining has $21.55 left after the first move, so a second one finds the money gone.
+  expect(await overlay.apply(move, undefined, "approval-3")).toEqual({ applied: false, text: "Dining no longer has $23.45. I moved nothing." });
   expect((await overlay.apply(file, undefined, "approval-4")).text).toContain("filed somewhere else");
   expect((await overlay.apply({ ...move, month: "2026-10" }, undefined, "approval-5")).text).toBe("That month has closed. I left it alone.");
 });
@@ -104,7 +106,7 @@ function fakeYnab() {
 test("YNAB files one purchase and marks it approved", async () => {
   const { writer, state, saved } = fakeYnab();
   expect(await writer.apply(file, saved, "a")).toEqual({
-    applied: true, text: "Filed USD 18.99 at Juniper Books on 2026-11-24 under Books. Saved in YNAB.",
+    applied: true, text: "Filed $18.99 at Juniper Books on Nov 24 under Books. Saved in YNAB.",
   });
   expect(state.writes).toEqual([["PATCH", "/transactions", { transactions: [{ id: file.transactionId, category_id: "books", approved: true }] }]]);
   expect(state.urls.every((url) => url.startsWith("https://api.sprites.dev/v1/gateway/custom_api/conn/v1/plans/"))).toBeTrue();
@@ -175,7 +177,7 @@ test("a move whose reply is lost finishes once, whichever write it was", async (
 test("a move refuses money that is gone, and reports a half-finished one", async () => {
   const short = fakeYnab();
   short.categories.dining!.balance = 1_000;
-  expect((await short.writer.apply(move, short.saved, "a")).text).toBe("Dining no longer has USD 23.45. I moved nothing.");
+  expect((await short.writer.apply(move, short.saved, "a")).text).toBe("Dining no longer has $23.45. I moved nothing.");
   expect(short.state.writes).toEqual([]);
 
   const half = fakeYnab();
@@ -183,7 +185,7 @@ test("a move refuses money that is gone, and reports a half-finished one", async
   await expect(half.writer.apply(move, half.saved, "a")).rejects.toThrow();
   half.categories.groceries!.budgeted = 99_000;
   expect((await half.writer.apply(move, half.saved, "a")).text)
-    .toBe("Dining gave up USD 23.45, but Groceries was changed in YNAB before it arrived. Finish that one in YNAB.");
+    .toBe("Dining gave up $23.45, but Groceries was changed in YNAB before it arrived. Finish that one in YNAB.");
   expect(half.state.writes).toHaveLength(1);
 });
 

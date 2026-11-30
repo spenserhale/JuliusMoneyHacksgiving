@@ -17,27 +17,28 @@ function attribute(text: string): string {
 
 const count = (number: number, one: string) => `${number} ${number === 1 ? one : `${one}s`}`;
 
-function shortDate(date: string): string {
-  const time = new Date(`${date.length === 7 ? `${date}-01` : date}T00:00:00Z`);
-  if (Number.isNaN(time.getTime())) return "";
-  return new Intl.DateTimeFormat("en-US", date.length === 7 ? { month: "long", timeZone: "UTC" } : { month: "short", day: "numeric", timeZone: "UTC" }).format(time);
-}
+const spokenAmount = String.raw`([A-Z]{3} |[A-Z]{0,3}\p{Sc})(\d[\d,]*(?:\.\d+)?)`;
+const spokenDay = String.raw`([A-Z][a-z]{2} \d{1,2})\b`;
+const stubShapes = [
+  new RegExp(String.raw`^${spokenAmount} at [\s\S]+? (?:on|from) ${spokenDay}`, "u"),
+  new RegExp(String.raw` is over by ${spokenAmount} for ([A-Z][a-z]+)\.`, "u"),
+  new RegExp(String.raw` renews for ${spokenAmount} on ${spokenDay}`, "u"),
+];
 
 /** The amount and date a check-in states, for the ticket stub. A sentence in another shape gets no stub. */
 export function stubOf(text: string): { currency: string; amount: string; when: string } | undefined {
-  const charge = text.match(/^([A-Z]{3}) (-?\d[\d,]*(?:\.\d+)?) at [\s\S]+? (?:on|from) (\d{4}-\d{2}-\d{2})\b/);
-  if (charge) return { currency: charge[1]!, amount: charge[2]!, when: shortDate(charge[3]!) };
-  const over = text.match(/ is over by ([A-Z]{3}) (\d[\d,]*(?:\.\d+)?) for (\d{4}-\d{2})\./);
-  if (over) return { currency: over[1]!, amount: over[2]!, when: shortDate(over[3]!) };
-  const renewal = text.match(/ renews for \p{Sc}?(\d[\d,]*(?:\.\d+)?) ([A-Z]{3}) on ([A-Z][a-z]+) (\d{1,2}), \d{4}\./u);
-  if (renewal) return { currency: renewal[2]!, amount: renewal[1]!, when: `${renewal[3]!.slice(0, 3)} ${renewal[4]}` };
+  for (const shape of stubShapes) {
+    const [, currency, amount, when] = text.match(shape) ?? [];
+    if (currency && amount && when) return { currency: currency.trim(), amount, when };
+  }
 }
 
 function stub(text: string): string {
   const found = stubOf(text);
   if (!found) return "";
   const [whole, cents] = found.amount.split(".");
-  return `<div class="stub" aria-hidden="true"><span class="stub-currency">${found.currency}</span><span class="stub-sum">${whole}${cents ? `<i>.${cents}</i>` : ""}</span><span class="stub-when">${found.when}</span></div>`;
+  const symbol = /\p{Sc}$/u.test(found.currency) ? found.currency : "";
+  return `<div class="stub" aria-hidden="true">${symbol ? "" : `<span class="stub-currency">${found.currency}</span>`}<span class="stub-sum"${whole!.length > 4 ? " data-long" : ""}>${symbol}${whole}${cents ? `<i>.${cents}</i>` : ""}</span><span class="stub-when">${found.when}</span></div>`;
 }
 
 function ticket(id: string, tone: Tone, label: string, text: string, content: string, index: number, extra = ""): string {
@@ -292,6 +293,7 @@ const inboxStyles = `
     .ticket[data-tone="spent"] .stub { background: #f3efe5; color: var(--ink); }
     .stub-currency, .stub-when { font-size: .7rem; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; opacity: .72; }
     .stub-sum { font: 600 2rem/1.1 var(--font-serif); letter-spacing: -.02em; white-space: nowrap; }
+    .stub-sum[data-long] { font-size: 1.5rem; }
     .stub-sum i { font-size: .58em; font-style: normal; letter-spacing: 0; }
     .ticket-body { min-width: 0; padding: 1.15rem 1.35rem 1.1rem; }
     .ticket h3 { color: var(--muted); font-size: .7rem; font-weight: 750; letter-spacing: .09em; text-transform: uppercase; }
@@ -346,7 +348,7 @@ const inboxStyles = `
       .desk li.ticket { grid-template-columns: minmax(0, 1fr); }
       .stub { grid-template-columns: auto auto 1fr; align-items: baseline; align-content: start; justify-items: start; gap: .5rem; padding: .7rem 1.2rem .6rem; text-align: left; border-right: 0; border-bottom: 2px dashed rgba(92, 91, 80, .28); }
       .stub-sum { font-size: 1.7rem; }
-      .stub-when { justify-self: end; }
+      .stub-when { grid-column: 3; justify-self: end; }
       .desk li.ticket:not([data-plain])::before, .desk li.ticket:not([data-plain])::after { top: 2.62rem; bottom: auto; }
       .desk li.ticket::before { left: -.68rem !important; }
       .desk li.ticket::after { left: auto !important; right: -.68rem; }

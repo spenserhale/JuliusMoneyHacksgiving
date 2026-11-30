@@ -1,4 +1,9 @@
-import { currencyMinorDigits } from "@julius-money/core";
+import { currencyMinorDigits, spokenMoney } from "@julius-money/core";
+
+/** A date such as "Nov 24", for code that must not read its day as an amount. */
+export const spokenDay = String.raw`\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?) \d{1,2}(?!\d)`;
+
+const writtenDay = new RegExp(`${spokenDay}(?:st|nd|rd|th)?`, "gi");
 
 export function minorDigits(currency: string): number {
   return currencyMinorDigits(currency)
@@ -7,16 +12,14 @@ export function minorDigits(currency: string): number {
 }
 
 export function formatMoney(currency: string, amountMinor: number): string {
-  const digits = minorDigits(currency);
-  const text = String(Math.abs(amountMinor)).padStart(digits + 1, "0");
-  const value = digits ? `${text.slice(0, -digits)}.${text.slice(-digits)}` : text;
-  return `${currency} ${amountMinor < 0 ? "-" : ""}${value}`;
+  return spokenMoney(amountMinor, currency);
 }
 
-/** Reads a plain positive amount such as 23.45 without floating-point arithmetic. */
+/** Reads a plain positive amount such as 23.45 or $1,450.00 without floating-point arithmetic. */
 export function parseMoney(currency: string, value: unknown): number | undefined {
   const digits = minorDigits(currency);
-  const match = String(value ?? "").trim().replace(/^(?:[A-Z]{3}\s*|\$)/, "").match(/^(\d{1,9})(?:\.(\d+))?$/);
+  const plain = String(value ?? "").trim().replace(/^(?:[A-Z]{3}\s*|[A-Z]{0,3}\p{Sc})/u, "").replace(/(\d),(?=\d{3}\b)/g, "$1");
+  const match = plain.match(/^(\d{1,9})(?:\.(\d+))?$/);
   if (!match) return;
   const fraction = match[2] ?? "";
   if (/[1-9]/.test(fraction.slice(digits))) return;
@@ -26,6 +29,6 @@ export function parseMoney(currency: string, value: unknown): number | undefined
 
 /** Amounts a person wrote, leaving out dates. */
 export function amountsIn(currency: string, text: string): number[] {
-  const numbers = text.replace(/\d{4}-\d{2}(?:-\d{2})?/g, " ").replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? [];
+  const numbers = text.replace(/\d{4}-\d{2}(?:-\d{2})?/g, " ").replace(writtenDay, " ").replace(/(\d),(?=\d{3}\b)/g, "$1").match(/\d+(?:\.\d+)?/g) ?? [];
   return numbers.map((value) => parseMoney(currency, value)).filter((amount) => amount !== undefined);
 }

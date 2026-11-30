@@ -96,7 +96,7 @@ function closedMonth() {
     gasLeft: usd(left(gas.id)), funLeft: usd(left(fun.id)),
     rows: closing.categories.map(({ name, availableMinor }) => ({ name, left: usd(availableMinor) })),
     total: usd(total),
-    text: `${count} categories, ${demoName}. None of them over. That's ${usd(total)} that still lives here. Where are we putting it?`,
+    text: `${count} categories? And none of them over? That's ${usd(total)} worth of still got it, ${demoName}. Where we putting it?`,
   };
 }
 
@@ -104,20 +104,20 @@ function closedMonth() {
 export function createSavingsDemo() {
   const budgetCopy = new Map([
     [JSON.stringify(["budget", "purchase", doorDash.id]),
-      `${demoName}. ${doorDash.payee}. ${usd(doorDash.outflowMinor)}. ${dinner.meal} at home: ${usd(dinner.ingredientCostMinor)}. That's ${usd(doorDash.outflowMinor - dinner.ingredientCostMinor)} we could have kept. Are we using the kitchen next time?`],
+      `${doorDash.payee}? ${usd(doorDash.outflowMinor)}? ${dinner.meal} at home is ${usd(dinner.ingredientCostMinor)}. That's ${usd(doorDash.outflowMinor - dinner.ingredientCostMinor)} worth of doorbell. We using the kitchen next time, ${demoName}?`],
     [JSON.stringify(["budget", "overbudget", snapshot.month, gas.id]),
-      `${demoName}, ${gas.name.toLowerCase()} is over by ${usd(shortfallMinor)}. That does not cover itself. ${fun.name} has ${usd(fun.availableMinor)} left. ${dining.name} has ${usd(dining.availableMinor)}. Which one is buying the gas?`],
+      `${gas.name} is over by ${usd(shortfallMinor)}? That's ${usd(shortfallMinor)} worth of driving and no gas money. ${fun.name} has ${usd(fun.availableMinor)}. ${dining.name} has ${usd(dining.availableMinor)}. Somebody's buying this gas. Which one, ${demoName}?`],
   ]);
   const budget = budgetCheckIns(snapshot, sampleDate)
     .map((prompt) => ({ ...prompt, text: budgetCopy.get(prompt.key) ?? prompt.text }));
   const renewals = selectDueRenewalCheckIns([hbo], {
     personId: "visitor", sourceId: "sample", today: sampleDate, windowDays: renewalWindowDays,
   }).map(({ key, notice }) => {
-    const date = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" })
+    const date = new Intl.DateTimeFormat("en-US", { month: "long", day: "numeric", timeZone: "UTC" })
       .format(new Date(`${notice.renewalDate}T00:00:00Z`));
     return {
       key,
-      text: `${demoName}, ${notice.service} renews for ${usd(notice.amountMinor)} USD on ${date}. ${netflix.payee} already got ${usd(netflix.outflowMinor)} this month. That's ${usd(notice.amountMinor + netflix.outflowMinor)} for television. What are we watching that needs both?`,
+      text: `${notice.service}? ${usd(notice.amountMinor)} on ${date}? ${netflix.payee} already got ${usd(netflix.outflowMinor)} this month. That's ${usd(notice.amountMinor + netflix.outflowMinor)} worth of looking at the TV. What you trying to do, ${demoName}, watch a show or buy the station?`,
     };
   });
 
@@ -160,7 +160,7 @@ export function createSavingsDemo() {
     question: "What do we have left?",
     over: { name: gas.name, amount: usd(shortfallMinor) },
     answer: [
-      `${gas.name} is over by ${usd(shortfallMinor)}, ${demoName}. Everything else still has something in it.`,
+      `Left? Not in ${gas.name.toLowerCase()}, ${demoName}. ${gas.name} is over by ${usd(shortfallMinor)}. Everything else still got money in it. Keep it in there.`,
       ["| Item | Amount | Status |", "| --- | --- | --- |",
         ...balances.map(({ name, amount, over }) => `| ${name} | ${amount} | ${over ? "over budget" : "left"} |`)].join("\n"),
       ["```chart", "title: Category balances",

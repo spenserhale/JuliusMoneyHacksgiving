@@ -233,7 +233,7 @@ export function momentsDue({ today, hour }: Clock, { notices, budget: snapshot, 
     due.push({
       kind: "month-start", key: `month-start:${month}`, cards: [],
       line: "Julius here. New month. What's coming that I don't know about?",
-      message: `${name} is here. What's coming this month that is not a regular bill? A birthday, new tires, a school trip. Tell me now, while there is still money to move.`,
+      message: `${name} is here. What's coming this month that's not a regular bill? A birthday, new tires, a school trip. Tell me now, while there's still money to move.`,
     });
   }
   if (budget && left <= 3) {
@@ -266,8 +266,8 @@ export function momentsDue({ today, hour }: Clock, { notices, budget: snapshot, 
     due.push({
       kind: "waiting", key: `waiting:${today}`, url: "/", cards: open.map(({ id }) => id),
       line: open.length === 1
-        ? "Julius here. I'm still waiting on 1 answer, and it does not get cheaper sitting here."
-        : `Julius here. I'm still waiting on ${open.length} answers, and none of this gets cheaper sitting here.`,
+        ? "Julius here. I'm still waiting on 1 answer. It didn't get cheaper while I waited."
+        : `Julius here. I'm still waiting on ${open.length} answers. None of this got cheaper while I waited.`,
       message: open[0]!.text,
     });
   }

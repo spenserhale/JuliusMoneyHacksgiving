@@ -42,23 +42,22 @@ test("public build emits only static sample assets even with live settings", asy
     expect(html).toContain("Chris, a fictional person");
     expect(html).toContain("Chris’s month with Julius");
     expect(html).toContain("<b>Welcome, Chris.</b>");
-    for (const line of ["Chris. DoorDash. $22.00.", "Chris, HBO renews for", "Chris, gas is over by $38.00.", "6 categories, Chris.", "Gas is over by $38.00, Chris."]) expect(html).toContain(line);
-    expect(html).toContain("HBO renews for $15.99 USD");
+    for (const line of ["DoorDash? $22.00?", "We using the kitchen next time, Chris?", "Somebody's buying this gas. Which one, Chris?", "Left? Not in gas, Chris. Gas is over by $38.00."]) expect(html).toContain(line);
+    expect(html).toContain("HBO? $15.99 on November 29?");
     expect(html).toContain("Netflix already got $15.49 this month");
-    expect(html).toContain("$31.48 for television");
-    expect(html).toContain("What are we watching that needs both?");
-    expect(html).toContain("DoorDash. $22.00");
-    expect(html).toContain("Chicken, rice, and green beans at home: $6.00");
-    expect(html).toContain("$16.00 we could have kept");
-    expect(html).toContain("Gas is over by $38.00");
+    expect(html).toContain("$31.48 worth of looking at the TV");
+    expect(html).toContain("What you trying to do, Chris, watch a show or buy the station?");
+    expect(html).toContain("Chicken, rice, and green beans at home is $6.00");
+    expect(html).toContain("$16.00 worth of doorbell");
+    expect(html).toContain("Gas is over by $38.00? That's $38.00 worth of driving and no gas money.");
     expect(html).toContain("$158.00 of a $120.00 gas budget");
-    expect(html).toContain("Fun money has $60.00 left. Dining has $45.00. Which one is buying the gas?");
+    expect(html).toContain("Fun money has $60.00. Dining has $45.00.");
     expect(html).toContain("<strong>$22.00</strong>");
     expect(html).toContain("Fictional USD prices");
     expect(html).toContain("sample ingredient estimate per serving");
     expect([...html.matchAll(/data-scenario="([^"]+)"/g)].map(([, scenario]) => scenario))
       .toEqual(["doordash", "streaming", "reallocation", "goals", "data"]);
-    expect(html).toContain("6 categories, Chris. None of them over. That's $122.02 that still lives here. Where are we putting it?");
+    expect(html).toContain("6 categories? And none of them over? That's $122.02 worth of still got it, Chris. Where we putting it?");
     expect(html).toContain("<strong>$122.02</strong>");
     expect(html.match(/expression="pleased"/g)).toHaveLength(1);
     expect(html.match(/data-clip /g)).toHaveLength(5);
@@ -78,7 +77,9 @@ test("public build emits only static sample assets even with live settings", asy
     for (const line of ["HBO renews for $15.99", "Gas is over by $38.00", "On budget, $122.02 left"]) expect(html).toContain(`<span class="small-label">${line}</span>`);
     expect(html.match(/class="quote-line"[^>]* data-current>/g)).toHaveLength(1);
     expect(html.match(/role="img" aria-label="[^"]+Julius: Wrote it down\./g)).toHaveLength(4);
-    expect(html).toContain("Julius here. I've got 4 check-ins, and none of this gets cheaper sitting here.");
+    for (const closer of ["Make enough for lunch.", "Go ahead, finish your stories.", "Now go move it.", "Don't touch it."]) expect(html).toContain(`<p class="clip-julius in-74">Wrote it down. ${closer}</p>`);
+    for (const line of ["That's $16.00 worth of doorbell.", "What you trying to do, Chris, watch a show or buy the station?", "Somebody's buying this gas. Which one, Chris?", "Where we putting it?"]) expect(html).toContain(`<p>“${line}”</p>`);
+    expect(html).toContain("Julius here. Who left 4 check-ins laying out here? None of this gets cheaper.");
     expect(html).not.toMatch(/<(?:[a-z-]+)[^>]*\sstyle=/i);
     expect(html).toContain('<link rel="stylesheet" href="/clips.css">');
     // Gas is past its plan by 38 of 158. Fun money drains from 60 to 22.
@@ -112,15 +113,15 @@ test("public build emits only static sample assets even with live settings", asy
     const delivery = await readFile(join(output, "story-delivery.html"), "utf8");
     const reallocation = await readFile(join(output, "story-reallocation.html"), "utf8");
     const streaming = await readFile(join(output, "story-streaming.html"), "utf8");
-    expect(delivery).toContain("USD 22.00 at DoorDash on 2026-11-25");
+    expect(delivery).toContain("$22.00 at DoorDash on Nov 25");
     expect(delivery).toContain("Pinecone <span>not called</span>");
-    expect(delivery).toContain("Chicken, rice, and green beans at home: $6.00");
-    expect(delivery).toContain("Gas is over by USD 38.00");
-    expect(reallocation).toContain("Gas is over by USD 38.00 for 2026-11. Last one I see: USD 52.00 at Route 9 Gas on 2026-11-21. That does not cover itself. How do we cover it?");
+    expect(delivery).toContain("Chicken, rice, and green beans at home is $6.00");
+    expect(delivery).toContain("Gas is over by $38.00 for November.");
+    expect(reallocation).toContain("Gas is over by $38.00 for November. Last one I see: $52.00 at Route 9 Gas on Nov 21. We got one plan. Where's it coming from?");
     expect(reallocation).toContain("Gas is $38.00 short, Fun money has $60.00 left, and Dining has $45.00 left.");
     expect(reallocation).toContain("Box and YNAB are not updated.");
     expect(reallocation).toContain("<li>Acknowledge</li>");
-    expect(streaming).toContain("HBO renews for $15.99 USD on November 29, 2026");
+    expect(streaming).toContain("HBO renews for $15.99 on Nov 29");
     expect(streaming).toContain("The live renewal does not read it.");
     expect(streaming).toContain('href="/stories/delivery"');
     const goals = await readFile(join(output, "story-goals.html"), "utf8");
@@ -134,7 +135,7 @@ test("public build emits only static sample assets even with live settings", asy
     expect(renderInbox([], [open])).toContain("1 check-in needs your answer. None of this gets cheaper sitting here.");
     expect(await readFile(new URL("../src/assistant.ts", import.meta.url), "utf8")).toContain('"Wrote it down."');
     for (const page of [delivery, streaming, reallocation]) {
-      expect(page).toContain("“Julius here. I've got 4 check-ins, and none of this gets cheaper sitting here.”");
+      expect(page).toContain("“Julius here. Who left 4 check-ins laying out here? None of this gets cheaper.”");
       expect(page).toContain("Web Push");
       expect(page).toContain("Web chat");
     }
@@ -172,7 +173,7 @@ test("the finished sample month has nothing over budget and matches what the pag
   const { createSavingsDemo, sampleFacts } = await import("../src/public-demo/scenarios");
   const { closing, closingDate } = sampleFacts();
   expect(budgetCheckIns(closing, closingDate).map(({ kind, text }) => [kind, text])).toEqual([
-    ["purchase", "USD 15.99 at HBO on 2026-11-29. Somebody has to answer for this one. Did it fit the plan?"],
+    ["purchase", "$15.99 at HBO on Nov 29. Somebody's paying for this one. Did it fit the plan, or did it just walk in?"],
   ]);
   expect(Object.fromEntries(closing.categories.map(({ id, availableMinor }) => [id, availableMinor])))
     .toEqual({ groceries: 4500, dining: 4500, fun: 2200, gas: 0, books: 601, streaming: 401 });

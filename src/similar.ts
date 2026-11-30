@@ -1,5 +1,5 @@
 import { relatedPurchases, type RelatedPurchase } from "@julius-money/adapters";
-import type { BudgetSnapshot } from "@julius-money/core";
+import { spokenDate, type BudgetSnapshot } from "@julius-money/core";
 
 /** One spending row stored for similarity. Category is the display name. */
 export interface Purchase {
@@ -69,7 +69,7 @@ function oneLine(value: string): string {
 function evidence(neighbors: readonly RelatedPurchase[]): string {
   if (!neighbors.length) return "";
   const lines = neighbors.map(({ payee, date, category, score }) =>
-    `- ${oneLine(payee)} on ${date} was ${oneLine(category)} (${score.toFixed(2)})`);
+    `- ${oneLine(payee)} on ${spokenDate(date)} was ${oneLine(category)} (${score.toFixed(2)})`);
   const [first] = neighbors;
   const agreed = neighbors.length >= 2 && first && neighbors.every(({ category }) => category === first.category)
     ? `\nThese look like ${oneLine(first.category)}.`

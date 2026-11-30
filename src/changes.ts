@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { BudgetSnapshot } from "@julius-money/core";
+import { spokenDate, type BudgetSnapshot } from "@julius-money/core";
 import { createYnabCategoryWriter } from "@julius-money/ynab";
 import type { Change } from "./approvals";
 import { ProviderError, type Fetch } from "./http";
@@ -97,7 +97,7 @@ export function sameName(left: string, right: unknown): boolean {
 }
 
 export function purchaseLabel(currency: string, row: BudgetSnapshot["transactions"][number]): string {
-  return `${formatMoney(currency, row.outflowMinor)} at ${row.payee.trim() || "an unknown payee"} on ${row.date}`;
+  return `${formatMoney(currency, row.outflowMinor)} at ${row.payee.trim() || "an unknown payee"} on ${spokenDate(row.date)}`;
 }
 
 /** The change and the question for a purchase and category the records hold. */

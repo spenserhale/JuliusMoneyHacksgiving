@@ -443,7 +443,7 @@ export function renderChat({
   const threadMarkup = isEmpty
     ? `<section class="stage-empty" data-empty-state id="end">
         <h2>${ownerName ? `Welcome, ${escapeHtml(ownerName)}.` : "Ask about the money."}</h2>
-        <p>${ownerName ? "Ask about the money. " : ""}I read the register and answer from it. I do not change the budget.</p>
+        <p>${ownerName ? "Ask about the money. " : ""}I read the register and answer from it. I don't change the budget.</p>
       </section>`
     : messages.map((message, index) => {
       const isLast = index === messages.length - 1;

@@ -119,14 +119,14 @@ const inboxOf = <T>({ statePath }: Config, read: (inbox: Inbox) => T): T => {
 
 test("a wake sends each card with its buttons, a category suggestion, and an Ollama beat", () => harness(async ({ fake, wake, cards }) => {
   expect(await wake()).toEqual({ created: 5, reachout: "sent" });
-  expect(fake.sent[0]!.body.text).toBe("Julius here. I've got 5 check-ins, and none of this gets cheaper sitting here.");
+  expect(fake.sent[0]!.body.text).toBe("Julius here. Who left 5 check-ins laying out here? None of this gets cheaper.");
   expect(cards()).toHaveLength(5);
   // Fails if a vendored template changes its ending without ollama.ts.
   expect(cards().every(({ body }) => body.text.includes(fake.state.beat))).toBeTrue();
   expect(fake.sent.every(({ body }) => body.chat_id === String(owner) && body.parse_mode === undefined)).toBeTrue();
 
   const books = about(cards(), "Juniper Books");
-  expect(books.body.text).toBe("USD 18.99 at Juniper Books on 2026-11-24 has no category. That charge will not sort itself. Where should this money go?");
+  expect(books.body.text).toBe("$18.99 at Juniper Books on Nov 24 has no category. That charge will not sort itself. What category?");
   expect(buttons(books).map(({ text }) => text)).toEqual(["Books (92%)", "Groceries", "Dining", "Acknowledge"]);
   expect(buttons(about(cards(), "Movie Club")).map(({ text }) => text)).toEqual(["Keep this month"]);
   expect(cards().flatMap(buttons).every(({ callback_data }) => Buffer.byteLength(callback_data) <= 64)).toBeTrue();
@@ -139,7 +139,7 @@ test("provider failures fall back to the template and an unranked category list"
   fake.state.providersDown = true;
   expect(await wake()).toEqual({ created: 5, reachout: "sent" });
   const books = about(cards(), "Juniper Books");
-  expect(books.body.text).toEndWith("has no category. Where should this money go?");
+  expect(books.body.text).toEndWith("has no category. Who left this one laying out here? What category?");
   expect(buttons(books).map(({ text }) => text)).toEqual(["Groceries", "Dining", "Books", "Acknowledge"]);
 }));
 
@@ -168,7 +168,7 @@ test("a written reply files the speaking model's category when the decision mode
 test("a beat that the decision model says invents a fact is dropped", () => harness(async ({ fake, wake, cards }) => {
   fake.state.invents = 0.6;
   await wake();
-  expect(about(cards(), "Corner Market on 2026-11-25. Somebody").body.text).toContain("Somebody has to answer for this one.");
+  expect(about(cards(), "Corner Market on Nov 25. Somebody").body.text).toContain("Somebody's paying for this one.");
 }));
 
 test("answers survive a restart, a resent update, and a second press", () => harness(async (context) => {

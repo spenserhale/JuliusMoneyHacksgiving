@@ -37,11 +37,11 @@ The month and weekend moments need a budget for the current month.
 | --- | --- | --- |
 | Last call | Julius here. Something renews tomorrow, and you haven't said a word. | |
 | Last day to cancel | Julius here. Tomorrow is the last day to cancel something, and you haven't said a word. | |
-| Month start | Julius here. New month. What's coming that I don't know about? | December is here. What's coming this month that is not a regular bill? A birthday, new tires, a school trip. Tell me now, while there is still money to move. |
-| Month end, over | Julius here. 3 days left in the month. Come see how it ends. | 3 days left in November. Groceries is over by USD 23.45. We got one plan. Where's that coming from? |
+| Month start | Julius here. New month. What's coming that I don't know about? | December is here. What's coming this month that's not a regular bill? A birthday, new tires, a school trip. Tell me now, while there's still money to move. |
+| Month end, over | Julius here. 3 days left in the month. Come see how it ends. | 3 days left in November. Groceries is over by $23.45. We got one plan. Where's that coming from? |
 | Month end, good | same | 3 days left in November, and nothing is over. That's how you finish a month. Don't go celebrating with it. |
-| Weekend | Julius here. The weekend is coming. Come see what's left before it goes. | The weekend is coming. Groceries is over by USD 23.45. What you trying to do with it? |
-| Still waiting | Julius here. I'm still waiting on 4 answers, and none of this gets cheaper sitting here. | |
+| Weekend | Julius here. The weekend is coming. Come see what's left before it goes. | The weekend is coming. Groceries is over by $23.45. What you trying to do with it? |
+| Still waiting | Julius here. I'm still waiting on 4 answers. None of this got cheaper while I waited. | |
 
 ## Not built
 

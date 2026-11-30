@@ -120,7 +120,7 @@ bun run demo
 The demo starts the inbox in local mode, sends the request a scheduler would send, prints the simulated notification, and keeps running until you press Ctrl-C. It reads the fictional register and uses November 25, 2026 as today. It always runs locally, even if `APP_MODE` is set.
 
 1. On a fresh database, the terminal reports five new cards. Open the inbox URL it prints, normally <http://127.0.0.1:8080>. If port 8080 is busy, the demo uses the next open port through 8089. Set `PORT` to choose one.
-2. Keep Movie Club, approve **Books** for Juniper Books, or acknowledge a budget card. Groceries is **USD 23.45** over budget. Julius shows the latest Groceries purchase and asks how you want to cover the difference.
+2. Keep Movie Club, approve **Books** for Juniper Books, or acknowledge a budget card. Groceries is **$23.45** over budget. Julius shows the latest Groceries purchase and asks how you want to cover the difference.
 3. Stop the demo and run it again. It finds nothing new, and the renewal and budget answers are still saved. Set `STATE_DB` to a fresh file for another first-run demo.
 
 To run the two steps separately, start the inbox with `APP_MODE=local bun run start`. In another terminal, send the wake request to the URL it prints. The local loopback demo uses this fixed token. If port 8080 is busy, `start` uses the next open port through 8089. Set `PORT` to choose one.
@@ -415,7 +415,7 @@ shasum -a 256 vendor/sdk/core/package.json vendor/sdk/core/src/*.ts \
   vendor/sdk/ynab/package.json vendor/sdk/ynab/src/*.ts | shasum -a 256
 ```
 
-Expected SHA-256: `cf04bd1184a657ff68999dfd9736fec80f02d7e1a84db6513dcbcd93a4205e4b`.
+Expected SHA-256: `c88d55eb6225ecd6e07e7da975a7e131f02fde0a8558d907d93a988799575eae`.
 
 To refresh, select a checked SDK revision. Copy each package manifest and synchronize its `src/` directory into the corresponding vendor folder. Update the recorded versions and checksum, regenerate `bun.lock` with `bun install`, then run the frozen install, typecheck, and tests in a fresh app copy.
 

@@ -13,8 +13,8 @@ export interface Check {
 }
 
 // Provider checks send these fictional charges, never the register.
-const sample = "USD 18.99 at Juniper Books on 2026-11-24 has no category. Where should this money go?";
-const misfit = "USD 84.00 at Riverside Vet Clinic on 2026-11-24 has no category. Where should this money go?";
+const sample = "$18.99 at Juniper Books on Nov 24 has no category. Who left this one laying out here? What category?";
+const misfit = "$84.00 at Riverside Vet Clinic on Nov 24 has no category. Who left this one laying out here? What category?";
 const sampleCategories = ["Groceries", "Dining", "Books"];
 
 async function check(name: Check["name"], run: (() => Promise<string>) | undefined): Promise<Check> {

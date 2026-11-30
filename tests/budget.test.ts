@@ -63,8 +63,8 @@ test("wake deduplicates prompts, saves owner answers, and reconciles changes acr
     expect(html).toContain("Bookshop &lt;test&gt;");
     expect(html).toContain("Daybreak Cafe");
     expect(html).toContain("Groceries");
-    expect(html).toContain("USD 23.45");
-    expect(html).toMatch(/cover it|readjust|reallocat|move money/i);
+    expect(html).toContain("$23.45");
+    expect(html).toMatch(/coming from|cover it|readjust|reallocat|move money/i);
 
     const cardPath = (content: string, label: string) =>
       content.split("</li>").find((card) => card.includes(label))?.match(/action="(\/budget\/[\w-]+)"/)?.[1];
@@ -184,7 +184,7 @@ test("an invalid snapshot leaves open prompts intact, and rollover expires Novem
     today = "2026-11-28";
     expect(await (await wake()).json()).toEqual({ created: 1, reachout: "simulated" });
     const later = await page();
-    expect(later).toContain("still uncategorized after 3 days");
+    expect(later).toContain("still sitting here after 3 days");
     expect(later).toContain("No longer flagged in the latest budget check");
     expect(later.match(open)).toHaveLength(3);
 
