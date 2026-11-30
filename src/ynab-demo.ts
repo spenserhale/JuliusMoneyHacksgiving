@@ -4,8 +4,8 @@ import { dirname } from "node:path";
 import type { YnabFetch, YnabWriteFetch } from "@julius-money/ynab";
 import plan from "../fixtures/ynab-demo.json";
 
-/** The day the fixture is written for. */
-export const fixtureDay = "2026-11-25";
+/** The fixture ends on the first day of this month, when almost nothing has been spent in it. */
+export const fixtureMonth = "2026-12-01";
 export const demoPlanId = "00000000-0000-4000-8000-00000000d3a0";
 
 interface Edit { id: string; category_id: string | null; approved: boolean }

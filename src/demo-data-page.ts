@@ -1,5 +1,5 @@
 import type { CatchUp } from "./catch-up";
-import { BadCharge, NotADemoPlan, sampleCharges, type DemoData, type DemoStatus } from "./demo-data";
+import { BadCharge, calendarToday, NotADemoPlan, sampleCharges, type DemoData, type DemoStatus } from "./demo-data";
 import { escapeHtml } from "./page";
 import { studioPage, type StudioOptions } from "./studio";
 
@@ -46,7 +46,7 @@ function button(action: string, label: string, secondary = false): string {
 function fill({ planName }: DemoStatus, today: string): string {
   return `<li>
     <h3>Fill this plan with sample charges</h3>
-    <p>${escapeHtml(planName)} is empty. Julius adds 3 accounts, any missing categories, and ${sampleCharges(today).length} fictional charges, and assigns money to the budget. Everything after that is the same as a real plan.</p>
+    <p>${escapeHtml(planName)} is empty. Julius adds 3 accounts, any missing categories, and ${sampleCharges(today, calendarToday()).filter(({ ready }) => ready).length} fictional charges, and assigns money to the budget. Everything after that is the same as a real plan.</p>
     <form method="post" action="/demo-data">
       <input type="hidden" name="action" value="restore">
       <label class="check"><input type="checkbox" name="throwaway" value="yes" required> This is a throwaway plan. Nobody budgets with it.</label>
@@ -57,7 +57,7 @@ function fill({ planName }: DemoStatus, today: string): string {
 
 /** YNAB refuses a date past the real one, even when the demo has skipped ahead. */
 function latestDate(builtIn: boolean, today: string): string {
-  return builtIn ? today : [today, new Date().toISOString().slice(0, 10)].sort()[0]!;
+  return builtIn ? today : [today, calendarToday()].sort()[0]!;
 }
 
 function tools({ categories }: DemoStatus, today: string, latest: string, builtIn: boolean): string {
@@ -106,6 +106,9 @@ const ownPlan = `<section><h2>Which plan</h2><ul>
 YNAB_PLAN_ID=
 # Repeat the plan ID.
 YNAB_WRITE_PLAN_ID=
+# The first of December, with an inbox to match. Leave both out to use today.
+AS_OF=2026-12-01
+REGISTER_PATH=fixtures/accounts-december.json
 STATE_DB=state/ynab-demo.sqlite
 WEB_PUSH_ENABLED=true</pre>
     <pre>bun run demo:ynab</pre>

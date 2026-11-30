@@ -32,7 +32,7 @@ interface AssistantOptions {
 export function assistantProviders(config: Config) {
   return {
     judge: config.decision && createJudge(config.decision),
-    voice: config.ollama && createVoice(config.ollama),
+    voice: config.ollama && createVoice(config.ollama, undefined, config.ownerName),
   };
 }
 
@@ -109,16 +109,13 @@ export async function rankCategories(
 }
 
 /** The limited budget projection a chat reply may use. */
-export function chatFacts(
-  { currency, month, categories, transactions }: BudgetSnapshot, today: string, open: Card[], ownerName?: string,
-): string {
+export function chatFacts({ currency, month, categories, transactions }: BudgetSnapshot, today: string, open: Card[]): string {
   const names = new Map(categories.map(({ id, name }) => [id, name]));
   const recent = transactions
     .filter(({ date, outflowMinor }) => date.startsWith(month) && outflowMinor > 0)
     .sort((left, right) => right.date.localeCompare(left.date))
     .slice(0, 30);
   return [
-    ...(ownerName ? [`You are talking to ${ownerName}.`] : []),
     `Today is ${today}. Budget month ${month}.`,
     ...categories.filter(({ assignable }) => assignable !== false).slice(0, 50).map(({ name, availableMinor }) =>
       `Category ${name}: ${formatMoney(currency, availableMinor)} ${availableMinor < 0 ? "over" : "left"}.`),

@@ -51,12 +51,13 @@
     ["2026-11-05", "Payment: Fable Visa", -41000, null, false, "checking", "visa"],
     ["2026-10-15", "Brokerage fee", -500, null, false, "brokerage", null],
     ["2026-11-15", "FICTIONAL PAYROLL", 265000, null, false, "checking", null],
-    ["2026-11-28", "FUTURE FAIR", -2500, null, false, "visa", null]
+    ["2026-11-28", "FUTURE FAIR", -2500, null, false, "visa", null],
+    ["2026-12-01", "DAYBREAK CAFE", -650, null, false, "visa", null]
   ],
   "payees": {
     "CORNER MARKET 0012": "c-groc", "COSTCO 0417": "c-groc", "DAYBREAK CAFE": "c-dine", "LANTERN FUEL 0099122": "c-gas",
     "JUNIPER BOOKS": "c-books", "TINY COMET TOYS": "c-kids", "PAPER MOON GIFTS": "c-gifts", "AMAZON MKTPL 4X1": "c-house",
-    "OLD ORCHARD HARDWARE": "c-house"
+    "OLD ORCHARD HARDWARE": "c-house", "FUTURE FAIR": "c-fun"
   },
   "monthly": {
     "c-rent": 145000, "c-util": 8500, "c-house": 7500, "c-groc": 45000, "c-dine": 6000, "c-gas": 4500, "c-transit": 5000,

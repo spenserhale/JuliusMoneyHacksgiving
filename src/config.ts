@@ -1,3 +1,4 @@
+import { callName } from "@julius-money/core";
 import { resolve } from "node:path";
 import { demoName } from "./demo-person";
 import { decisionDetails, decisionProviders, type DecisionConfig } from "./decision";
@@ -212,10 +213,9 @@ function isBase64Url(value: string): boolean {
 }
 
 function readOwnerName(env: Env): string | undefined {
-  const name = env.OWNER_NAME?.trim();
-  if (!name) return;
-  // The name goes into a prompt, so it stays a name.
-  if (!/^\p{L}[\p{L}\p{M}'’. -]{0,39}$/u.test(name)) throw new Error("OWNER_NAME must be a name of up to 40 letters.");
+  if (!env.OWNER_NAME?.trim()) return;
+  const name = callName(env.OWNER_NAME);
+  if (!name) throw new Error("OWNER_NAME must be a name of up to 40 letters.");
   return name;
 }
 

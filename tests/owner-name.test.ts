@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import { chatFacts } from "../src/assistant";
 import { renderLogin } from "../src/auth";
 import { renderChat } from "../src/chat";
 import { readConfig } from "../src/config";
 import { renderInbox } from "../src/inbox-page";
+import { createVoice } from "../src/ollama";
 
 test("the bundled demo is Chris, and anybody's own data is not", () => {
   expect(readConfig({}).ownerName).toBe("Chris");
@@ -40,8 +40,29 @@ test("login, inbox, and chat welcome the owner by name, and work without one", (
   expect(renderChat({ messages: [], connection: "None" })).toContain("<h2>Ask about the money.</h2>");
 });
 
-test("the chat model is told who it is talking to", () => {
-  const budget = { currency: "USD", month: "2026-11", transactions: [], categories: [] };
-  expect(chatFacts(budget, "2026-11-25", [], "Chris")).toStartWith("You are talking to Chris.\n");
-  expect(chatFacts(budget, "2026-11-25", [])).not.toContain("talking to");
+/** The system prompts a chat turn sends, with the facts beside them. */
+async function prompts(ownerName?: string) {
+  const sent: { role: string; content: string }[][] = [];
+  const voice = createVoice({ baseURL: "http://127.0.0.1:9", model: "m", timeoutMs: 100 }, async (_url, init) => {
+    sent.push(JSON.parse(String(init?.body)).messages);
+    return Response.json({ message: { content: "Groceries." } });
+  }, ownerName);
+  await voice.answer("Where?", "Category Groceries: USD 1.00 left.");
+  await voice.thread("Where?", "Category Groceries: USD 1.00 left.", []);
+  await voice.beat("USD 5.00 at Shop on 2026-11-24. Somebody has to answer for this one. Did it fit the plan?");
+  return sent.map((messages) => ({ system: messages[0]!.content, rest: messages.slice(1).map(({ content }) => content).join("\n") }));
+}
+
+test("the demo's system prompt says to call the person Chris", async () => {
+  const [answer, thread, beat] = await prompts(readConfig({}).ownerName);
+  for (const { system, rest } of [answer!, thread!]) {
+    expect(system).toEndWith("You are talking to Chris. Call them Chris. Say the name about once in a reply, the way you would across the kitchen table. Do not call them anything else.");
+    expect(rest).not.toContain("Chris");
+  }
+  // A generated receipt line never names anybody.
+  expect(beat!.system).not.toContain("Chris");
+});
+
+test("without a name the system prompt names nobody", async () => {
+  for (const { system } of await prompts()) expect(system).not.toContain("You are talking to");
 });

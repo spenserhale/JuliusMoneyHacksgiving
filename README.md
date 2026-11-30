@@ -180,7 +180,7 @@ When the same month already has a categorized purchase with a similar payee, Jul
 
 | Setting | Use |
 | --- | --- |
-| `OWNER_NAME` | Your first name. Julius greets you by it on the login page, inbox, and chat. The bundled demo register uses Chris, a fictional person. The login page shows the name before sign-in, so leave it unset on a public URL if that matters to you. |
+| `OWNER_NAME` | Your first name. Julius greets you by it on the login page, inbox, and chat, and the chat's system prompt tells him to call you that. The bundled demo register and `/web` use Chris, a fictional person. The login page shows the name before sign-in, so leave it unset on a public URL if that matters to you. |
 | `WEB_PUSH_ENABLED` | `true` to offer push alerts in the app. [App Login and Web Push](#public-sprite-with-app-login-and-pwa-web-push) |
 | `DECISION_PROVIDER`, `DECISION_MODEL` | Who decides: `typesafe` (recommended), `ollama-cloud`, `ollama-local`, or `off` until chosen. The model defaults to `jev-latest`, `clef`, or `nimble`. |
 | `OLLAMA_MODE`, `OLLAMA_MODEL` | Who speaks: `local` (default on this computer) or `cloud`. A new cloud setup uses `mimo-v2.6-flash`. Nothing is generated without a model. With Ollama Cloud, the brain button in the web chat can send a question to a stronger model: Good is `OLLAMA_MODEL`, Better is `deepseek-v4.1-flash`, and Best is `kimi-k3.1-pro`, both at max thinking. |
@@ -413,7 +413,7 @@ shasum -a 256 vendor/sdk/core/package.json vendor/sdk/core/src/*.ts \
   vendor/sdk/ynab/package.json vendor/sdk/ynab/src/*.ts | shasum -a 256
 ```
 
-Expected SHA-256: `dd315ac273a950f2dce1543fdde24e85e726e60a9c583493f7fe0d2c97d7a4f8`.
+Expected SHA-256: `cf04bd1184a657ff68999dfd9736fec80f02d7e1a84db6513dcbcd93a4205e4b`.
 
 To refresh, select a checked SDK revision. Copy each package manifest and synchronize its `src/` directory into the corresponding vendor folder. Update the recorded versions and checksum, regenerate `bun.lock` with `bun install`, then run the frozen install, typecheck, and tests in a fresh app copy.
 

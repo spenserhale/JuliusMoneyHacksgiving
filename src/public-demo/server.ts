@@ -142,7 +142,10 @@ export function startPublicDemoServer(config: Config | JudgeConfig, options: Pub
   }
   const proxyDigest = proxySecret ? digest(proxySecret) : undefined;
   const source = isJudge ? createFixtureSource() : options.source ?? createRegisterSource(config);
-  const providers = isJudge ? { voice: createVoice(config.ollama), judge: undefined } : assistantProviders(config);
+  // Everyone at /web is Chris, whoever runs the server.
+  const providers = isJudge
+    ? { voice: createVoice(config.ollama, undefined, demoName), judge: undefined }
+    : assistantProviders({ ...config, ownerName: demoName });
   const voice = options.voice ?? providers.voice;
   const judge = options.judge ?? providers.judge;
   const mode = isJudge ? "fixture" : (options.hosted ?? config.mode === "sprite") ? "hosted" : "local";
@@ -223,7 +226,7 @@ export function startPublicDemoServer(config: Config | JudgeConfig, options: Pub
       return page(register, { question, error: "Live replies are not connected for this demo. You can still review the check-ins." }, 503);
     }
     const { renewals, budget } = prompts(register);
-    const facts = [chatFacts(register.budget, config.today(), [], demoName),
+    const facts = [chatFacts(register.budget, config.today(), []),
       ...renewals.map(({ text }) => `Upcoming renewal: ${text}`),
       ...budget.map(({ text }) => `Open check-in: ${text}`),
     ].join("\n");

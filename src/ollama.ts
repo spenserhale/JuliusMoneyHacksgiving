@@ -1,4 +1,4 @@
-import { juliusVoiceSkill } from "@julius-money/operator";
+import { addressInstruction, juliusVoiceSkill } from "@julius-money/operator";
 import type { DecisionConfig } from "./decision";
 import { bearer, postJson, type Fetch } from "./http";
 import { receiptOf } from "./similar";
@@ -132,7 +132,6 @@ const answerInstructions = [
   [
     "Answer the owner's message in at most three short sentences using only FACTS.",
     "Copy amounts exactly as FACTS writes them. Do no arithmetic. If FACTS does not say, say you do not have that number.",
-    "If FACTS says who you are talking to, you may say that name once, even a name the voice skill tells you not to use.",
     "Never claim to have changed the budget, the register, or an account. You can only read them.",
     "Use one shape from the voice skill. Do not paste a scene.",
   ].join(" "),
@@ -143,7 +142,6 @@ const threadInstructions = [
   [
     "Answer the owner's message for the web chat using ONLY FACTS.",
     "Copy every amount and date verbatim as FACTS writes them. Do no arithmetic and never invent totals, sums, percentages, counts, or number words (like two, three, or half). If FACTS does not say, say you do not have that number.",
-    "If FACTS says who you are talking to, you may say that name once, even a name the voice skill tells you not to use.",
     "Never assign a category to a purchase marked no category; list purchases by payee name and list categories by their category balance lines.",
     "Never claim to have changed the budget, the register, or an account. You can only read them. Never write URLs, links, HTML, or numbered lists.",
     "Keep your spoken commentary to one or two short sentences in Julius's voice (do not paste a scene, and do not repeat the table rows line by line in prose).",
@@ -216,7 +214,10 @@ export function isGroundedThread(answer: string, facts: string): boolean {
 const maxTurns = 8;
 const maxTurnChars = 1_000;
 
-export function createVoice(config: OllamaConfig, fetch?: Fetch): Voice & Required<Pick<Voice, "thread">> {
+/** `ownerName` is who Julius is talking to. It goes in the system prompt of every answer, and of no generated receipt line. */
+export function createVoice(config: OllamaConfig, fetch?: Fetch, ownerName?: string): Voice & Required<Pick<Voice, "thread">> {
+  const addressed = (instructions: string) => [instructions, addressInstruction(ownerName)].filter(Boolean).join("\n\n");
+
   async function complete(
     messages: { role: "system" | "user" | "assistant"; content: string }[],
     options = { temperature: 0.4, num_predict: 200 },
@@ -238,7 +239,7 @@ export function createVoice(config: OllamaConfig, fetch?: Fetch): Voice & Requir
 
   async function grounded(question: string, facts: string): Promise<string | undefined> {
     const answer = await complete([
-      { role: "system", content: answerInstructions },
+      { role: "system", content: addressed(answerInstructions) },
       { role: "user", content: `FACTS\n${facts}\n\nOWNER MESSAGE\n${question.slice(0, maxTurnChars)}` },
     ]);
     // A number from the message is not a fact, so the owner cannot talk Julius into one.
@@ -251,7 +252,7 @@ export function createVoice(config: OllamaConfig, fetch?: Fetch): Voice & Requir
       return content ? [{ role: turn.role, content }] : [];
     });
     const answer = await complete([
-      { role: "system", content: threadInstructions },
+      { role: "system", content: addressed(threadInstructions) },
       ...prior,
       { role: "user", content: `FACTS\n${facts}\n\nOWNER MESSAGE\n${question.slice(0, maxTurnChars)}` },
       // Thinking counts toward num_predict. The two thinking models used up to 4,900 tokens on the sample budget.

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import plan from "../fixtures/ynab-demo.json";
 import type { CatchUpConfig } from "./config";
-import { createDemoYnab, fixtureDay } from "./ynab-demo";
+import { createDemoYnab, fixtureMonth } from "./ynab-demo";
 
 export interface DemoStatus {
   /** "yours" means the plan holds an account Julius did not make, so nothing here may touch it. */
@@ -56,55 +56,59 @@ function plainName(name: string): string {
   return name.replaceAll(/[^\p{L}\p{N}/ ]/gu, "").trim().toLowerCase();
 }
 
-function daysBetween(from: string, to: string): number {
-  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+function shiftMonths(date: string, months: number): string {
+  const first = new Date(`${date.slice(0, 7)}-01T00:00:00Z`);
+  first.setUTCMonth(first.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(Number(date.slice(8)), lastDay));
+  return first.toISOString().slice(0, 10);
 }
 
-function shiftDate(date: string, days: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+/** Whole months to move the fixture, so its last month is the month of `today`. It never moves back. */
+function monthsAhead(today: string): number {
+  const index = (date: string) => Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+  return Math.max(0, index(today) - index(fixtureMonth));
 }
 
-/** The fixture's charges, moved so the newest lands on `today`. YNAB does not accept a future date. */
-export function sampleCharges(today: string) {
-  const days = daysBetween(fixtureDay, today);
-  return plan.transactions.flatMap(([date, payee, cents, categoryId, approved, account, transfer], index) => {
-    const moved = shiftDate(date as string, days);
-    if (moved > today) return [];
-    return [{
-      importId: `${seedPrefix}${index}`, date: moved, payee: payee as string, amount: (cents as number) * 10,
+/** The earlier of the UTC and local dates. YNAB does not accept a date it considers the future. */
+export function calendarToday(): string {
+  const now = new Date();
+  return [now.toISOString().slice(0, 10), now.toLocaleDateString("sv-SE")].sort()[0]!;
+}
+
+/** Every fixture charge on its moved date. `ready` is false while YNAB would call that date the future. */
+export function sampleCharges(today: string, realToday: string) {
+  const months = monthsAhead(today);
+  const latest = [today, realToday].sort()[0]!;
+  return plan.transactions.map(([date, payee, cents, categoryId, approved, account, transfer], index) => {
+    const moved = shiftMonths(date as string, months);
+    return {
+      importId: `${seedPrefix}${index}`, date: moved, ready: moved <= latest, payee: payee as string, amount: (cents as number) * 10,
       categoryId: categoryId as string | null, approved: approved as boolean,
       account: (account ?? "checking") as string, transfer: (transfer ?? null) as string | null,
-    }];
+    };
   });
 }
 
-function nextMonth(month: string): string {
-  const date = new Date(`${month}T00:00:00Z`);
-  date.setUTCMonth(date.getUTCMonth() + 1);
-  return date.toISOString().slice(0, 10);
-}
-
 /**
- * What the sample budget assigns, as YNAB month to fixture category to cents. A past month gets what its charges
- * will need once they are filed, in whole dollars. The demo's month gets the same round amounts every time, so a
- * category can come up short. When the real calendar has moved one month on, that month is funded too.
+ * What the sample budget assigns, as YNAB month to fixture category to cents. The month that just ended and the one
+ * that just began get the same round amounts, so the first can come up short and the second is funded and unspent.
+ * An earlier month gets what its charges need once they are filed, in whole dollars.
  */
-export function sampleBudget(today: string, realToday: string): Map<string, Map<string, number>> {
-  const current = `${today.slice(0, 7)}-01`;
-  const months = new Map<string, Map<string, number>>();
-  for (const { date, payee, amount, categoryId } of sampleCharges(today)) {
+export function sampleBudget(today: string): Map<string, Map<string, number>> {
+  const began = shiftMonths(fixtureMonth, monthsAhead(today));
+  const ended = shiftMonths(began, -1);
+  const spent = new Map<string, number>();
+  for (const { date, payee, amount, categoryId } of sampleCharges(today, today)) {
     const category = categoryId ?? (plan.payees as Record<string, string>)[payee];
-    if (amount >= 0 || !category || !(category in plan.monthly)) continue;
-    const month = `${date.slice(0, 7)}-01`;
-    const spent = months.get(month) ?? new Map<string, number>();
-    months.set(month, spent.set(category, (spent.get(category) ?? 0) - amount / 10));
+    if (amount < 0 && category) spent.set(`${date.slice(0, 7)}-01 ${category}`, (spent.get(`${date.slice(0, 7)}-01 ${category}`) ?? 0) - amount / 10);
   }
-  const first = [...months.keys()].sort()[0] ?? current;
-  const last = `${realToday.slice(0, 7)}-01` === nextMonth(current) ? nextMonth(current) : current;
+  // Starting from the unmoved fixture clears what an earlier fill assigned to months that are now too old.
+  const first = `${plan.transactions.map(([date]) => date as string).sort()[0]!.slice(0, 7)}-01`;
   const budget = new Map<string, Map<string, number>>();
-  for (let month = first; month <= last; month = nextMonth(month)) {
+  for (let month = first; month <= began; month = shiftMonths(month, 1)) {
     budget.set(month, new Map(Object.entries(plan.monthly).map(([category, cents]) =>
-      [category, month < current ? Math.ceil((months.get(month)?.get(category) ?? 0) / 100) * 100 : cents])));
+      [category, month >= ended ? cents : Math.ceil((spent.get(`${month} ${category}`) ?? 0) / 100) * 100])));
   }
   return budget;
 }
@@ -112,7 +116,7 @@ export function sampleBudget(today: string, realToday: string): Map<string, Map<
 export function createDemoData(
   config: CatchUpConfig, statePath: string, today: () => string,
   send: (url: string, init: RequestInit) => Promise<Response> = globalThis.fetch,
-  realToday: () => string = () => new Date().toISOString().slice(0, 10),
+  realToday: () => string = calendarToday,
 ): DemoData {
   return config.demo ? builtInDemo(statePath) : ynabDemo(config, today, send, realToday);
 }
@@ -202,7 +206,7 @@ function ynabDemo(
 
   /** Assigns the sample budget, sending only the amounts that differ. Returns how many YNAB did not keep. */
   async function restoreBudget(ids: Map<string, string>, checking: Account): Promise<number> {
-    const budget = sampleBudget(today(), realToday());
+    const budget = sampleBudget(today());
     // The opening money has to arrive before the first month that spends it.
     const first = [...budget.keys()][0]!;
     const opening = (await transactions()).find(({ account_id, payee_name, date }) =>
@@ -246,12 +250,12 @@ function ynabDemo(
         if (!held.has(sample.name)) held.set(sample.name, (await call("POST", "/accounts", { account: sample })).account as Account);
       }
       const ids = await categoryIds();
-      const charges = sampleCharges(today());
+      const charges = sampleCharges(today(), realToday());
       const account = (key: string) => held.get(sampleAccounts[key]!.name)!;
       const category = (id: string | null) => id === null ? null : ids.get(id)!;
 
       const before = new Map((await transactions()).flatMap((row) => row.import_id ? [[row.import_id, row] as const] : []));
-      const missing = charges.filter(({ importId }) => !before.has(importId));
+      const missing = charges.filter(({ importId, ready }) => ready && !before.has(importId));
       if (missing.length) {
         await call("POST", "/transactions", { transactions: missing.map(({ importId, date, payee, amount, categoryId, approved, account: from, transfer }) => ({
           account_id: account(from).id, date, amount, approved, cleared: "cleared", import_id: importId,
@@ -264,12 +268,12 @@ function ynabDemo(
 
       const wrong = async () => {
         const now = new Map((await transactions()).flatMap((row) => row.import_id ? [[row.import_id, row] as const] : []));
-        return plan.transactions.flatMap(([, , cents, categoryId, approved, , transfer], index) => {
-          const row = now.get(`${seedPrefix}${index}`);
+        return charges.flatMap(({ importId, date, ready, amount, categoryId, approved, transfer }) => {
+          const row = now.get(importId);
           // The amount has to match too, so a reordered fixture cannot relabel somebody's charge.
-          if (!row || transfer || row.amount !== (cents as number) * 10) return [];
-          const target = { id: row.id, category_id: category(categoryId as string | null), approved: approved as boolean };
-          return row.category_id === target.category_id && row.approved === target.approved ? [] : [target];
+          if (!row || transfer || row.amount !== amount) return [];
+          const target = { id: row.id, category_id: category(categoryId), approved, date: ready ? date : row.date };
+          return row.category_id === target.category_id && row.approved === approved && row.date === target.date ? [] : [target];
         });
       };
       const changes = await wrong();
