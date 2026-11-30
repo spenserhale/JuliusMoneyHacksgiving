@@ -1,0 +1,11 @@
+{
+  "name": "@julius-money/ynab",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "@julius-money/adapters": "workspace:*",
+    "@julius-money/core": "workspace:*"
+  }
+}

@@ -41,6 +41,42 @@ Add a top-level `budget` object alongside `accounts`. Keep `accounts` in the fil
 
 The example is the value of `budget`. Dates use `YYYY-MM-DD` and the snapshot month uses `YYYY-MM`. Use stable IDs. Outflows are positive for purchases and negative for credits. Use `null` for an uncategorized transaction. A negative category balance is the amount overspent. Both monetary fields are integers in the currency's minor unit. Julius rejects a malformed budget and leaves saved check-ins intact. Omit `budget` to keep the renewal-only flow.
 
+## Budget file
+
+Use a separate file when the categories should not live inside the register. Local mode reads `BUDGET_PATH`. Sprite mode reads `BOX_BUDGET_FILE_ID` through the same Box connector as `BOX_FILE_ID`. When either is set, that file supplies the snapshot and the register's `budget` object is ignored. Renewals still come from the register.
+
+```ts
+createBoxBudgetSource(options: {
+  connectionId: string;
+  fileId: string;
+  fetch?: (url: string, init: RequestInit) => Promise<Response>;
+}): BudgetSource
+
+createBudgetFixtureSource(options: { path: string | URL }): BudgetSource
+```
+
+The file is a `BudgetSource` document. `kind` is `standard` or `custom`.
+
+A standard file is one month, with the same `currency`, `month`, `transactions`, and `categories` fields as the register budget above, plus `"kind": "standard"`. Julius reads it only for that month. [fixtures/budget-standard.json](../fixtures/budget-standard.json)
+
+A custom file is the household's category list when no budget vendor holds it. Each category has `id`, `name`, and `monthlyMinor`. Julius applies the list to the requested month and records no transactions. [fixtures/budget-custom.json](../fixtures/budget-custom.json)
+
+```json
+{
+  "kind": "custom",
+  "currency": "USD",
+  "categories": [
+    { "id": "groceries", "name": "Groceries", "monthlyMinor": 40000 }
+  ]
+}
+```
+
+`monthlyMinor` is a nonnegative integer in the currency's minor unit. A missing kind, a custom file that also carries transactions, and a standard file for another month reject the read. The download uses the same gateway and redirect rules as the register.
+
+## YNAB connector
+
+Set `YNAB_CONNECTION_ID` and `YNAB_PLAN_ID` on a Sprite when the categories live in YNAB. Leave `BOX_BUDGET_FILE_ID` unset. The connection is a Sprites custom API connector: base URL `https://api.ynab.com`, header auth, `Bearer` prefix, and a read-only personal access token stored in Sprites. Julius calls the gateway and does not put the token in the Sprite. Renewals still come from the Box register. A local run uses `BUDGET_PATH` instead of this connector.
+
 ## Sprite download
 
 From an authorized Sprite, use your Box connector ID and the numeric ID of the uploaded file. The adapter issues this GET, with Sprites providing credential injection. The Box connector detail page shows the gateway base URL and an API usage example. [Fly.io gateway docs](https://docs.fly.io/sprites/concepts/connectors) · [Fly.io Box connector](https://fly.io/sprites/ecosystem/#use-sprites-with-box)

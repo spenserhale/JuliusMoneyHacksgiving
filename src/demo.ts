@@ -1,36 +1,19 @@
 import { readConfig } from "./config";
-import { startServer } from "./server";
+import { startOnOpenPort, startServer } from "./server";
 
 type Env = Record<string, string | undefined>;
 
-const defaultPort = 8080;
-const portAttempts = 10;
-
-function isPortInUse(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "EADDRINUSE";
-}
-
-function startOnOpenPort(env: Env) {
-  // An explicit PORT is the owner's choice, so report a conflict instead of moving.
-  const attempts = env.PORT === undefined ? portAttempts : 1;
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const port = env.PORT ?? String(defaultPort + attempt);
-    // The demo never reads Box or contacts Slack. It uses Telegram, TypeSafe, and Ollama when .env sets them.
-    const config = readConfig({ ...env, APP_MODE: "local", PORT: port });
-    try {
-      return { app: startServer(config), wakeToken: config.wakeToken };
-    } catch (error) {
-      if (!isPortInUse(error)) throw error;
-    }
-  }
-  throw new Error(env.PORT === undefined
-    ? `Ports ${defaultPort}-${defaultPort + portAttempts - 1} are in use. Set PORT to an open port.`
-    : `Port ${env.PORT} is in use. Set PORT to an open port.`);
+function startDemoServer(env: Env) {
+  // The demo never reads Box or contacts Slack. It uses Telegram, the decision model, and Ollama when .env sets them.
+  return startOnOpenPort(env, (next) => {
+    const config = readConfig({ ...next, APP_MODE: "local" });
+    return { app: startServer(config), wakeToken: config.wakeToken };
+  });
 }
 
 /** Start the local inbox, then send the request a scheduler would send. */
 export async function startDemo(env: Env) {
-  const { app, wakeToken } = startOnOpenPort(env);
+  const { app, wakeToken } = startDemoServer(env);
   try {
     const response = await fetch(`${app.origin}/wake`, {
       method: "POST",

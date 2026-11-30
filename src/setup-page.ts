@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { handoffCommand, type Handoff } from "./setup-handoff";
 
 const optionalKeys = ["telegramToken", "decisionModel", "typesafeKey", "ollamaModel", "ollamaKey", "sprite", "boxFileId"] as const satisfies readonly (keyof Handoff)[];
@@ -5,10 +6,7 @@ const optionalKeys = ["telegramToken", "decisionModel", "typesafeKey", "ollamaMo
 /** One setup document. Answers stay in page memory; the copied command is the handoff. */
 export function wizardPage(): string {
   const html = page();
-  const opens = html.split("<script>").length - 1;
-  const closes = html.split("</script>").length - 1;
-  if (opens !== 1 || closes !== 1) throw new Error("wizard page needs one script");
-  const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
+  const script = wizardSource(html);
   const command = new Function(`${script}; return command;`)() as (state: Handoff) => string;
   const samples: Handoff[] = [
     { v: 1, target: "local", decision: "off", ollama: "off", telegramToken: "123456:abc", publicUrl: false, replaceWebhook: false },
@@ -24,6 +22,39 @@ export function wizardPage(): string {
     if (command(sample) !== handoffCommand(sample)) throw new Error("wizard command does not match the handoff");
   }
   return html;
+}
+
+const wizardMarker = '<script id="wizard">';
+
+/** The handoff script, not the face rig that sits ahead of it. */
+export function wizardSource(html: string): string {
+  const open = html.indexOf(wizardMarker);
+  const close = html.indexOf("</script>", open);
+  if (open < 0 || close < 0 || html.indexOf(wizardMarker, open + wizardMarker.length) !== -1) {
+    throw new Error("wizard page needs one wizard script");
+  }
+  return html.slice(open + wizardMarker.length, close);
+}
+
+let bundledFace: string | undefined;
+
+/** The stern face rig, as one classic script the loopback page can run inline. */
+function faceSource(): string {
+  if (bundledFace) return bundledFace;
+  const dir = new URL("./public-demo/brand/rig/", import.meta.url);
+  const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
+  const classic = (source: string) => source.replace(/^import .*\n/gm, "").replace(/^export /gm, "");
+  const bundled = [
+    classic(read("traced-base.js")),
+    classic(read("rig-core.js")),
+    classic(read("julius-face.js")).replace(
+      'if (!customElements.get("julius-face")) customElements.define("julius-face", JuliusFace);',
+      'if (typeof customElements !== "undefined" && !customElements.get("julius-face")) customElements.define("julius-face", JuliusFace);',
+    ),
+  ].join("\n");
+  if (bundled.includes("</script")) throw new Error("face script cannot contain a script end tag");
+  bundledFace = bundled;
+  return bundled;
 }
 
 function page(): string {
@@ -46,6 +77,15 @@ function page(): string {
     header, section {
       margin-bottom: 1.25rem; padding: 1.25rem; background: #fffcf5;
       border: 2px solid #102d28; border-radius: 1.25rem;
+    }
+    header {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(6.5rem, 30%);
+      gap: .75rem 1rem; align-items: center;
+    }
+    .masthead > :last-child { margin-bottom: 0; }
+    #next-wrap { display: flex; }
+    julius-face {
+      --julius-size: 100%; display: block; width: 100%; aspect-ratio: 1; pointer-events: none;
     }
     header { box-shadow: 4px 4px 0 #102d28; }
     .brand { margin: 0; color: #ad633c; font-weight: 800; }
@@ -89,24 +129,28 @@ function page(): string {
 <body>
   <main>
     <header>
-      <p class="brand">Julius Money</p>
-      <h1>Set up Julius</h1>
-      <p>Answer here. The last step copies one command for a second terminal. Leave this page and the answers are gone.</p>
-      <p id="progress" aria-live="polite">Step 1 of 5</p>
+      <div class="masthead">
+        <p class="brand">Julius Money</p>
+        <h1>Set up Julius</h1>
+        <p>Answer here. The last step copies one command for a second terminal. Leave this page and the answers are gone.</p>
+        <p id="progress" aria-live="polite">Step 1 of 5</p>
+      </div>
+      <julius-face id="julius" expression="skeptical" idle decorative></julius-face>
     </header>
     <section data-step="where">
       <h2>Where Julius runs</h2>
       <div class="choices">
         <label class="choice">
-          <input type="radio" name="target" value="local" checked>
-          <span><strong>This computer</strong><span class="hint">This computer keeps the budget here.</span></span>
+          <input type="radio" name="target" value="sprite" checked>
+          <span><strong>A Fly.io Sprite</strong><span class="hint">Fly.io allows him to be persistent and wakes when you chat or he receives new information.</span></span>
         </label>
         <label class="choice">
-          <input type="radio" name="target" value="sprite">
-          <span><strong>A Fly.io Sprite</strong><span class="hint">A Sprite hosts him on Fly.io and sleeps until Telegram wakes him.</span></span>
+          <input type="radio" name="target" value="local">
+          <span><strong>This computer</strong><span class="hint">This computer keeps the budget here.</span></span>
         </label>
       </div>
     </section>
+    <!-- Telegram and BotFather are skipped for the submission deadline.
     <section data-step="telegram" hidden>
       <h2>Telegram</h2>
       <p><a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">Open BotFather</a></p>
@@ -116,6 +160,7 @@ function page(): string {
         <input id="telegramToken" type="password" autocomplete="off" spellcheck="false">
       </label>
     </section>
+    -->
     <section data-step="categories" hidden>
       <h2>Categories</h2>
       <p>Who picks a category when Julius does not recognize a purchase?</p>
@@ -123,9 +168,8 @@ function page(): string {
         <label class="choice"><input type="radio" name="decision" value="off" checked> <span>Skip for now</span></label>
         <label class="choice"><input type="radio" name="decision" value="typesafe"> <span>TypeSafe</span></label>
         <label class="choice"><input type="radio" name="decision" value="ollama-cloud"> <span>Ollama Cloud</span></label>
-        <label class="choice"><input id="decision-local" type="radio" name="decision" value="ollama-local"> <span>This computer</span></label>
+        <label id="decision-local-choice" class="choice" hidden><input id="decision-local" type="radio" name="decision" value="ollama-local"> <span>This computer</span></label>
       </div>
-      <p id="sprite-decision-note" hidden>A Sprite cannot use a model on this computer.</p>
       <div id="typesafe-fields" hidden>
         <p><a href="https://console.typesafe.ai/keys" target="_blank" rel="noopener noreferrer">Open TypeSafe keys</a></p>
         <p id="typesafe-saved" hidden>A key is already saved. A blank field keeps it.</p>
@@ -158,7 +202,7 @@ function page(): string {
         <label class="choice"><input type="radio" name="ollama" value="off" checked> <span>Skip</span></label>
       </div>
       <p id="voice-local-note" hidden>No voice model is installed on this computer.</p>
-      <p id="voice-cloud-note" hidden>Ollama Cloud uses gemma4:31b.</p>
+      <p id="voice-cloud-note" hidden>Ollama Cloud uses deepseek-v4.1-flash.</p>
       <p id="ollama-key-kept" hidden>The Ollama key from categories will be used.</p>
       <div id="voice-ollama"></div>
     </section>
@@ -191,19 +235,25 @@ function page(): string {
       <textarea id="command" readonly rows="8" spellcheck="false"></textarea>
       <button type="button" id="copy">Copy the command</button>
       <p id="copy-status" role="status"></p>
-      <p>Open a second terminal in this folder, paste, and press Return. A Telegram link appears. Open it and press Start within 3 minutes. You can close the first terminal after that.</p>
+      <p>Open a second terminal in this folder, paste, and press Return. You can close the first terminal after that.</p>
+      <!-- Telegram pairing is skipped for the submission deadline.
+      <p>A Telegram link appears. Open it and press Start within 3 minutes.</p>
       <label class="choice">
         <input id="replaceWebhook" type="checkbox">
         <span>This bot already has a webhook. Disconnect it.</span>
       </label>
+      -->
     </section>
     <div class="nav">
       <button type="button" id="back" disabled>Back</button>
-      <button type="button" id="next">Next</button>
+      <span id="next-wrap"><button type="button" id="next">Next</button></span>
     </div>
   </main>
   <noscript><p>This page needs JavaScript in this browser.</p></noscript>
-  <script>
+  <script id="face">
+${faceSource()}
+  </script>
+  <script id="wizard">
 ${browserScript()}
   </script>
 </body>
@@ -216,7 +266,7 @@ function browserScript(): string {
 let step = 0;
 let choseDecision = false;
 let choseVoice = false;
-let target = "local";
+let target = "sprite";
 let decision = "off";
 let ollama = "off";
 let telegramToken = "";
@@ -254,7 +304,7 @@ function rememberModels() {
   else if (decision === "ollama-cloud") decisionModel = "clef";
   else if (decision === "ollama-local") decisionModel = context.decisionModels[0] || "";
   else decisionModel = "";
-  if (ollama === "cloud") ollamaModel = "gemma4:31b";
+  if (ollama === "cloud") ollamaModel = "deepseek-v4.1-flash";
   else if (ollama === "local") ollamaModel = context.voiceModels[0] || "";
   else ollamaModel = "";
 }
@@ -280,8 +330,9 @@ function current() {
 }
 
 function steps() {
-  if (target === "sprite") return ["where", "telegram", "categories", "voice", "sprite", "copy"];
-  return ["where", "telegram", "categories", "voice", "copy"];
+  // The telegram step stays in the page source, commented out, until that setup is ready.
+  if (target === "sprite") return ["where", "categories", "voice", "sprite", "copy"];
+  return ["where", "categories", "voice", "copy"];
 }
 
 function byId(id) {
@@ -294,9 +345,10 @@ function plainSummary() {
   if (target === "local") lines.push("Julius will run on this computer. The budget stays here.");
   else if (sprite) lines.push("Julius will run on a Fly.io Sprite named " + sprite + ". This creates that Sprite in your Fly.io account.");
   else lines.push("Julius will run on a Fly.io Sprite. A name is still needed.");
-  if (telegramToken) lines.push("A Telegram token was entered.");
-  else if (context.saved.telegramToken) lines.push("A saved Telegram token will be kept.");
-  else lines.push("A Telegram token is still needed.");
+  // Telegram setup is commented out for now.
+  // if (telegramToken) lines.push("A Telegram token was entered.");
+  // else if (context.saved.telegramToken) lines.push("A saved Telegram token will be kept.");
+  // else lines.push("A Telegram token is still needed.");
   if (decision === "off") lines.push("Categories stay off for now.");
   else if (decision === "typesafe") {
     lines.push("TypeSafe will pick categories.");
@@ -308,7 +360,7 @@ function plainSummary() {
   else lines.push("This computer will pick categories after ollama pull nimble.");
   if (ollama === "off") lines.push("Voice stays off.");
   else if (ollama === "local") lines.push(ollamaModel ? "This computer will speak with " + ollamaModel + "." : "Voice is set to this computer, but no model is installed.");
-  else lines.push("Ollama Cloud will speak with gemma4:31b.");
+  else lines.push("Ollama Cloud will speak with deepseek-v4.1-flash.");
   if (decision === "ollama-cloud" || ollama === "cloud") {
     if (ollamaKey) lines.push("An Ollama key was entered.");
     else if (context.saved.ollamaKey) lines.push("A saved Ollama key will be kept.");
@@ -341,7 +393,7 @@ function placeOllamaKey() {
 
 function mirror(id, value) {
   const input = byId(id);
-  if (document.activeElement === input) return;
+  if (!input || document.activeElement === input) return;
   if (input.value !== value) input.value = value;
 }
 
@@ -355,18 +407,19 @@ function paint(moved) {
   const next = byId("next");
   next.hidden = order[step] === "copy";
   next.disabled = order[step] === "sprite" && !publicUrl;
+  if (target === "sprite" && decision === "ollama-local") decision = "off";
+  byId("decision-local-choice").hidden = target === "sprite";
   const radios = document.querySelectorAll('input[type="radio"]');
   for (const radio of radios) {
     if (radio.name === "target") radio.checked = radio.value === target;
     if (radio.name === "decision") radio.checked = radio.value === decision;
     if (radio.name === "ollama") radio.checked = radio.value === ollama;
   }
-  byId("decision-local").disabled = target === "sprite";
-  byId("sprite-decision-note").hidden = target !== "sprite";
   byId("typesafe-fields").hidden = decision !== "typesafe";
   byId("typesafe-saved").hidden = !context.saved.typesafeKey;
   byId("ollama-saved").hidden = !context.saved.ollamaKey;
-  byId("telegram-saved").hidden = !context.saved.telegramToken;
+  const telegramSaved = byId("telegram-saved");
+  if (telegramSaved) telegramSaved.hidden = !context.saved.telegramToken;
   byId("box-saved").hidden = !context.saved.boxFileId;
   byId("sprite-login").hidden = Boolean(context.spriteSignedIn);
   byId("local-decision").hidden = decision !== "ollama-local";
@@ -385,7 +438,8 @@ function paint(moved) {
   mirror("spriteName", sprite);
   mirror("boxFileId", boxFileId);
   byId("publicUrl").checked = publicUrl;
-  byId("replaceWebhook").checked = replaceWebhook;
+  const webhook = byId("replaceWebhook");
+  if (webhook) webhook.checked = replaceWebhook;
   const area = byId("command");
   if (document.activeElement !== area) area.value = command(current());
   byId("summary").textContent = plainSummary();
@@ -435,13 +489,15 @@ function capture() {
   if (category) decision = category.value;
   const voice = document.querySelector('input[name="ollama"]:checked');
   if (voice) ollama = voice.value;
-  telegramToken = byId("telegramToken").value;
+  const tokenField = byId("telegramToken");
+  if (tokenField) telegramToken = tokenField.value;
   typesafeKey = byId("typesafeKey").value;
   ollamaKey = byId("ollamaKey").value;
   sprite = byId("spriteName").value || "julius-demo";
   boxFileId = byId("boxFileId").value;
   publicUrl = byId("publicUrl").checked;
-  replaceWebhook = byId("replaceWebhook").checked;
+  const webhookField = byId("replaceWebhook");
+  if (webhookField) replaceWebhook = webhookField.checked;
 }
 
 async function loadContext() {
@@ -489,8 +545,82 @@ async function copyCommand() {
   status.textContent = "The command is selected. Copy it by hand.";
 }
 
+const FACE_IN = 90;
+const FACE_OUT = 260;
+
+/** Decides the face after a hover has settled. A future due time waits. The current move is not restarted. */
+function planFace(state, now) {
+  const desired = state.pointers > 0 ? "thinking" : "skeptical";
+  if (state.due > now) return { action: "wait", expression: state.expression };
+  if (state.expression === desired) return { action: "none", expression: desired };
+  if (desired === "skeptical" && state.expression === "thinking" && state.transitioning) {
+    return { action: "hold", expression: "thinking" };
+  }
+  return { action: "set", expression: desired };
+}
+
+function bindFace() {
+  const face = byId("julius");
+  if (!face || typeof face.setExpression !== "function") return;
+  const root = document.querySelector("main");
+  let pointers = 0;
+  let timer = 0;
+  let finishing = false;
+  let current = null;
+
+  function schedule() {
+    const state = face.animationState || { expression: "skeptical", transitioning: false };
+    const desired = pointers > 0 ? "thinking" : "skeptical";
+    if (desired === state.expression && !state.transitioning && !finishing) {
+      clearTimeout(timer);
+      timer = 0;
+      return;
+    }
+    clearTimeout(timer);
+    timer = setTimeout(apply, desired === "thinking" ? FACE_IN : FACE_OUT);
+  }
+
+  function apply() {
+    timer = 0;
+    const state = face.animationState || { expression: face.expression || "skeptical", transitioning: false };
+    const plan = planFace({
+      pointers: pointers,
+      expression: state.expression,
+      transitioning: Boolean(state.transitioning),
+      due: 0,
+    }, performance.now());
+    if (plan.action === "none" || plan.action === "wait") return;
+    if (plan.action === "hold") {
+      if (finishing) return;
+      finishing = true;
+      face.addEventListener("expression-settled", function () {
+        finishing = false;
+        apply();
+      }, { once: true });
+      return;
+    }
+    finishing = false;
+    face.setExpression(plan.expression);
+  }
+
+  root.addEventListener("pointerover", function (event) {
+    const trigger = event.target && event.target.closest ? event.target.closest("#next-wrap, label.choice, select") : null;
+    if (trigger === current) return;
+    current = trigger;
+    pointers = trigger ? 1 : 0;
+    schedule();
+  });
+  root.addEventListener("pointerleave", function () {
+    if (!current && pointers === 0) return;
+    current = null;
+    pointers = 0;
+    schedule();
+  });
+}
+
 function start() {
   capture();
+  bindFace();
   const root = document.querySelector("main");
   root.addEventListener("change", changed);
   root.addEventListener("input", changed);

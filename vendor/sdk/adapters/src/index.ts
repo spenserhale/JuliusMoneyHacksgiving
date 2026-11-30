@@ -1,5 +1,9 @@
 import type { RenewalNotice } from "@julius-money/core";
 
+export type { BudgetSource } from "./budget-source";
+export { relatedPurchases } from "./related-purchases";
+export type { RelatedPurchase } from "./related-purchases";
+
 /** A renewal source configured for one account. */
 export interface RenewalSource {
   /** Identifies this connection across runs and namespaces its occurrence IDs. */
@@ -18,6 +22,8 @@ export interface RenewalCheckInDecision {
   readonly personId: string;
   readonly decision: "keep";
 }
+
+export { createBudgetFileSource, parseBudgetFile } from "./budget-file";
 
 /** Delivers a prompt and maps a channel-specific reply back to it. */
 export interface RenewalMessenger<Reply> {

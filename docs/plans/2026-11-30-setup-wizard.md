@@ -34,7 +34,7 @@ The user asked for that WordPress-style flow, for pasted values to remain in the
 
 ## Design
 
-`serveWizard` binds `127.0.0.1` on port 0 and returns a static page plus `GET /context`. Context is `setupStatus` reduced to model names and booleans. The page is one HTML document using the edition's pine and ivory colors. Steps are: where Julius runs, Telegram, categories, voice, and, for a Sprite, name, Box file id, and a public-URL checkbox that starts unchecked. Defaults are this computer, categories off unless a local decision model is installed (then the smallest), and voice local when a local model exists, otherwise off. Ollama Cloud and TypeSafe each show their keys link and one password field. One Ollama key covers both jobs. Nothing is stored with `localStorage` or `sessionStorage`. Copy calls `handoffCommand`.
+`serveWizard` binds `127.0.0.1` on port 0 and returns a static page plus `GET /context`. Context is `setupStatus` reduced to model names and booleans. The page is one HTML document using the edition's pine and ivory colors. Steps are: where Julius runs, Telegram, categories, voice, and, for a Sprite, name, Box file id, and a public-URL checkbox that starts unchecked. Defaults are a Fly.io Sprite, categories off unless a local decision model is installed (then the smallest), and voice local when a local model exists, otherwise off. Ollama Cloud and TypeSafe each show their keys link and one password field. One Ollama key covers both jobs. Nothing is stored with `localStorage` or `sessionStorage`. Copy calls `handoffCommand`.
 
 `handoffCommand` returns a leading space, then `bun run demo:setup apply <<'JULIUS'`, one JSON object, and `JULIUS`. `parseHandoff` reads that JSON, or the object between the markers. `applyHandoff` copies non-empty secrets into the `env` object passed to `setupLocal` or `setupSprite`, sets `yes` for a Sprite, and sets `allow-public-url` from `publicUrl`. It sets `connectorsFromKeys`. The terminal `sprite` path leaves that flag unset.
 
@@ -63,7 +63,7 @@ No changelog file exists in this edition.
 - [entry] The wizard is the no-argument interactive command. `local`, `sprite`, and `--json` stay. `--terminal` restores the old question. — cost if wrong: medium, someone who liked the first prompt types one more word.
 - [storage] Page state is memory only. A refresh clears it. — cost if wrong: low, they paste again.
 - [history] The copied command has a leading space and passes secrets on stdin. — cost if wrong: medium, the scrollback can still show the keys.
-- [defaults] This computer; categories off unless a local decision model is installed; voice local when a model is installed, otherwise off; sprite name `julius-demo`; public URL unchecked. — cost if wrong: low, an extra click.
+- [defaults] A Fly.io Sprite; categories off unless a local decision model is installed; voice local when a model is installed, otherwise off; sprite name `julius-demo`; public URL unchecked. The first-page Fly.io hint describes persistence, not Telegram. — cost if wrong: low, an extra click.
 - [pairing] Telegram pairing stays in the terminal after the paste. — cost if wrong: low, the page tells them to press Start.
 - [box] Box stays a dashboard connector plus a numeric file id. — cost if wrong: medium, a Sprite still needs one dashboard visit.
 - [scope] Pinecone, YNAB, and Slack are not in the wizard. — cost if wrong: low, they remain in the README.

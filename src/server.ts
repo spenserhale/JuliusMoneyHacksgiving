@@ -8,6 +8,8 @@ import { Inbox, type BudgetReply } from "./inbox";
 import { renderInbox } from "./page";
 import { createReachout, type Reachout } from "./reachout";
 import { renewalPromptText, renewalWindowDays } from "./renewal-copy";
+import { createPineconeIndex } from "./pinecone";
+import { annotatePurchases } from "./similar";
 import { pollUpdates, type TelegramUpdate } from "./telegram";
 
 const personId = "owner";
@@ -15,7 +17,7 @@ const personId = "owner";
 const responseHeaders = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
-  "Referrer-Policy": "no-referrer",
+  "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
 };
 
@@ -59,6 +61,7 @@ export function startServer(
       digest(JSON.stringify([config.slack.gatewayURL, config.slack.dmId])).toString("hex");
   const readRegister = async (): Promise<Register> =>
     source.readRegister ? source.readRegister() : { notices: await source.readUpcoming() };
+  const pinecone = config.mode === "sprite" && config.pinecone ? createPineconeIndex(config.pinecone) : undefined;
   const assistant = config.telegram && createAssistant({
     inbox, personId, telegram: config.telegram, ...assistantProviders(config), readRegister,
     wake: () => wakeOnce(allowedOrigin(server?.port ?? config.port)),
@@ -89,7 +92,7 @@ export function startServer(
           .map((item) => ({ key: item.key, personId, text: renewalPromptText(item) })), personId, {
         sourceId: source.sourceId,
         month,
-        prompts: budget && month ? budgetCheckIns(budget, today) : [],
+        prompts: budget && month ? await annotatePurchases(budget, budgetCheckIns(budget, today), pinecone) : [],
       }, reachout ? destination : undefined);
     });
     wakeTail = wake.then(() => {}, () => {});
@@ -252,10 +255,35 @@ export function startServer(
   };
 }
 
+const defaultPort = 8080;
+const portAttempts = 10;
+
+function isPortInUse(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "EADDRINUSE";
+}
+
+/** Bind `start` on PORT. When PORT is unset, try 8080 through 8089. An explicit PORT is never moved. */
+export function startOnOpenPort<T>(
+  env: Record<string, string | undefined>,
+  start: (env: Record<string, string | undefined>) => T,
+): T {
+  const attempts = env.PORT === undefined ? portAttempts : 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const port = env.PORT ?? String(defaultPort + attempt);
+    try {
+      return start({ ...env, PORT: port });
+    } catch (error) {
+      if (!isPortInUse(error)) throw error;
+    }
+  }
+  throw new Error(env.PORT === undefined
+    ? `Ports ${defaultPort}-${defaultPort + portAttempts - 1} are in use. Set PORT to an open port.`
+    : `Port ${env.PORT} is in use. Set PORT to an open port.`);
+}
+
 if (import.meta.main) {
   try {
-    const config = readConfig(process.env);
-    const app = startServer(config);
+    const app = startOnOpenPort(process.env, (env) => startServer(readConfig(env)));
     console.log(`Julius inbox ready at ${app.origin}`);
   } catch (error) {
     // Configuration messages name fields only. Avoid printing stack traces.

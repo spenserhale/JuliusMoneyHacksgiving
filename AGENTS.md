@@ -4,4 +4,6 @@ Start with the [edition README](README.md) for the demo, setup, and verification
 
 Preserve both entry points when changing the budget model: interactive operator chat and scheduled check-ins. Use synthetic records for tests. Keep durable answers and idempotent wakes working across restarts. Refresh vendored shared code using the README procedure.
 
-To set up the demo for someone, use the `julius-demo-setup` skill in [.agents/skills](.agents/skills/julius-demo-setup/SKILL.md). Never read `.env` or `.env.sprite`. `bun run demo:setup status --json` reports which settings exist.
+For the public judge demo, use the [judge deployment instructions](README.md#dedicated-judge-sprite-with-live-replies). Cloudflare serves the walkthrough and forwards judge login and chat to `julius-hacksgiving`. Keep the fictional register, password gate, and chat limits in place. Personal YNAB data belongs on the private `julius-personal` Sprite.
+
+For an owner's Telegram or Box setup, use the [setup skill](.agents/skills/julius-demo-setup/SKILL.md). For hosted setup, pass the owner's separate Sprite name explicitly with `--sprite`. The legacy default, `julius-demo`, was retired. Never read `.env` or `.env.sprite`. `bun run demo:setup status --json` reports which settings exist.

@@ -5,8 +5,12 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import { readConfig, telegramBaseURL } from "./config";
+import { decisionDetails, decisionProviders, type DecisionProvider } from "./decision";
 import { runDoctor, type Check } from "./doctor";
 import { ProviderError } from "./http";
+import { applyHandoff } from "./setup-apply";
+import { cloudConnector } from "./setup-connectors";
+import { serveWizard } from "./setup-server";
 import { createTelegram } from "./telegram";
 
 type Env = Record<string, string | undefined>;
@@ -39,10 +43,14 @@ export interface SetupOptions {
     sprite?: string;
     ollama?: string;
     model?: string;
+    decision?: string;
+    "decision-model"?: string;
     yes?: boolean;
     "allow-public-url"?: boolean;
     "replace-webhook"?: boolean;
   };
+  /** Wizard only. Create missing Ollama and TypeSafe connectors from env keys. */
+  connectorsFromKeys?: boolean;
   run?: (command: string[]) => Promise<{ code: number; stdout: string }>;
   fetch?: typeof globalThis.fetch;
   pairSeconds?: number;
@@ -54,7 +62,7 @@ const ollamaKeys = "https://ollama.com/settings/keys";
 const connectors = "https://fly.io/dashboard";
 const appDirectory = "/home/sprite/julius";
 const service = "julius-renewals";
-const cloudModel = "gemma4:31b";
+const cloudModel = "deepseek-v4.1-flash";
 
 function randomSecret(): string {
   return randomBytes(32).toString("base64url");
@@ -169,19 +177,36 @@ const telegramNeed: Need = {
   url: botFather,
 };
 
-async function localModels(fetch: typeof globalThis.fetch): Promise<string[]> {
+/** Installed models that can do a job. Cloud models are left out because they send the budget away. */
+async function localModels(fetch: typeof globalThis.fetch): Promise<{ voice: string[]; decision: string[] }> {
   try {
     const response = await fetch("http://127.0.0.1:11434/api/tags", { signal: AbortSignal.timeout(2_000) });
     const { models } = await response.json() as { models: { name: string; size: number; capabilities?: string[] }[] };
     // Smallest first. One short sentence does not need a large model.
-    return models.filter(({ capabilities }) => capabilities?.includes("completion") ?? true)
-      .sort((left, right) => left.size - right.size).map(({ name }) => name);
+    const installed = models.filter(({ name }) => !/[:-]cloud$/.test(name)).sort((left, right) => left.size - right.size);
+    const decides = ({ capabilities }: typeof installed[number]) => capabilities?.includes("decision") ?? false;
+    return {
+      voice: installed.filter((model) => !decides(model) && (model.capabilities?.includes("completion") ?? true)).map(({ name }) => name),
+      decision: installed.filter(decides).map(({ name }) => name),
+    };
   } catch {
-    return [];
+    return { voice: [], decision: [] };
   }
 }
 
-/** Sets up Telegram, TypeSafe, and Ollama for a run on this computer. */
+/** Reads a decision choice from a flag, a saved value, or an answer. */
+function decisionChoice(value: string): DecisionProvider | "off" {
+  const choice = [...decisionProviders, "off" as const].find((name) => name === value);
+  if (!choice) throw new Error(`Use ${decisionProviders.join(", ")}, or off for decisions.`);
+  return choice;
+}
+
+/** Keeps a saved model only while its provider stays the same. */
+function decisionModel(flags: SetupOptions["flags"], provider: DecisionProvider, saved: { provider?: string; model?: string }): string {
+  return flags["decision-model"] ?? ((saved.provider === provider && saved.model) || decisionDetails[provider].model);
+}
+
+/** Sets up Telegram, a decision model, and Ollama for a run on this computer. */
 export async function setupLocal(options: SetupOptions): Promise<{ checks: Check[] }> {
   const { env, directory, terminal, flags, fetch = globalThis.fetch } = options;
   const { secret, pairTelegram } = setupContext(options);
@@ -191,11 +216,19 @@ export async function setupLocal(options: SetupOptions): Promise<{ checks: Check
   const ollamaNeed: Need = {
     id: "OLLAMA_API_KEY", action: "Create an Ollama Cloud API key and put it in .env as OLLAMA_API_KEY.", url: ollamaKeys,
   };
+  const typesafeNeed: Need = {
+    id: "TYPESAFE_API_KEY", action: "Create a TypeSafe API key and put it in .env as TYPESAFE_API_KEY.", url: typesafeKeys,
+  };
+  const ollamaKey = async () => {
+    updates.OLLAMA_API_KEY ??= await secret("OLLAMA_API_KEY", `API key from ${ollamaKeys}`, ollamaNeed);
+  };
   if (!terminal.interactive) {
     // Ask for every secret at once, so a person is interrupted once.
-    const wantsCloud = (flags.ollama ?? env.OLLAMA_MODE?.trim()) === "cloud";
+    const decides = flags.decision ?? env.DECISION_PROVIDER?.trim();
+    const wantsCloud = (flags.ollama ?? env.OLLAMA_MODE?.trim()) === "cloud" || decides === "ollama-cloud";
     const needs = [
       ...(env.TELEGRAM_BOT_TOKEN?.trim() ? [] : [telegramNeed]),
+      ...(decides === "typesafe" && !env.TYPESAFE_API_KEY?.trim() ? [typesafeNeed] : []),
       ...(wantsCloud && !env.OLLAMA_API_KEY?.trim() ? [ollamaNeed] : []),
     ];
     if (needs.length) throw new NeedsPerson(needs);
@@ -209,27 +242,50 @@ export async function setupLocal(options: SetupOptions): Promise<{ checks: Check
   updates.TELEGRAM_CHAT_ID = (await pairTelegram(updates.TELEGRAM_BOT_TOKEN)).chatId;
   await save();
 
-  terminal.say("\n2. TypeSafe AI\nJev picks the category for an uncategorized purchase.");
-  const typesafeKey = env.TYPESAFE_API_KEY?.trim()
-    || (terminal.interactive ? (await terminal.secret(`API key from ${typesafeKeys} (Enter to skip):`)).trim() : "");
-  if (typesafeKey) updates.TYPESAFE_API_KEY = typesafeKey;
+  const models = await localModels(fetch);
+  terminal.say("\n2. Decisions\nA decision model picks the category for an uncategorized purchase. Jev on TypeSafe is recommended. Clef on Ollama Cloud is the alternative.");
+  terminal.say("Below 70% confidence, the speaking model names one category and shows no percentage.");
+  terminal.say("  typesafe      Jev, hosted by TypeSafe AI\n  ollama-cloud  Clef on Ollama Cloud. Needs a paid plan or credits.\n  ollama-local  An open model on this computer, such as Nimble");
+  const likely = env.TYPESAFE_API_KEY?.trim() ? "typesafe" : models.decision.length ? "ollama-local" : undefined;
+  const saved = { provider: env.DECISION_PROVIDER?.trim() || undefined, model: env.DECISION_MODEL?.trim() };
+  const wanted = flags.decision ?? (terminal.interactive
+    ? await terminal.ask("Use typesafe, ollama-cloud, ollama-local, or off?", saved.provider ?? "typesafe") : saved.provider);
+  let decides = decisionChoice(wanted ?? likely ?? "off");
+  if (decides === "typesafe") {
+    const key = env.TYPESAFE_API_KEY?.trim()
+      || (terminal.interactive ? (await terminal.secret(`API key from ${typesafeKeys} (Enter to skip):`)).trim() : "");
+    if (key) updates.TYPESAFE_API_KEY = key;
+    else decides = "off";
+  }
+  if (decides === "ollama-cloud") await ollamaKey();
+  if (decides === "ollama-local" && !models.decision.length && !flags["decision-model"]) {
+    terminal.say("No local decision model found. Run `ollama pull nimble`, then rerun setup. Going without decisions.");
+    decides = "off";
+  }
+  // An unanswered choice stays open, so adding a key or a model later turns decisions on.
+  if (wanted !== undefined || decides !== "off") updates.DECISION_PROVIDER = decides;
+  if (decides !== "off") {
+    const installed = decides === "ollama-local" && saved.provider !== decides ? models.decision[0] : undefined;
+    const suggested = flags["decision-model"] ?? installed ?? decisionModel(flags, decides, saved);
+    if (decides === "ollama-local" && terminal.interactive) terminal.say(`Installed: ${models.decision.join(", ") || "none"}`);
+    updates.DECISION_MODEL = terminal.interactive && !flags["decision-model"] && decides !== "typesafe"
+      ? await terminal.ask("Decision model", suggested) : suggested;
+  }
+  await save();
 
   terminal.say("\n3. Ollama\nOllama writes Julius's spoken line. Local keeps the budget on this computer.");
-  const models = await localModels(fetch);
   let mode = flags.ollama ?? env.OLLAMA_MODE?.trim()
-    ?? (terminal.interactive ? await terminal.ask("Use local, cloud, or off?", models.length ? "local" : "off") : models.length ? "local" : "off");
+    ?? (terminal.interactive ? await terminal.ask("Use local, cloud, or off?", models.voice.length ? "local" : "off") : models.voice.length ? "local" : "off");
   if (!["local", "cloud", "off"].includes(mode)) throw new Error("Use local, cloud, or off for Ollama.");
-  if (mode === "local" && !models.length) {
+  if (mode === "local" && !models.voice.length) {
     terminal.say("No local Ollama models found. Start Ollama and pull one, or rerun with --ollama cloud. Skipping Ollama.");
     mode = "off";
   }
-  if (mode === "cloud") {
-    updates.OLLAMA_API_KEY = await secret("OLLAMA_API_KEY", `API key from ${ollamaKeys}`, ollamaNeed);
-  }
+  if (mode === "cloud") await ollamaKey();
   if (mode === "off" && env.OLLAMA_MODEL) updates.OLLAMA_MODEL = "";
   if (mode !== "off") {
-    const suggested = flags.model ?? env.OLLAMA_MODEL?.trim() ?? (mode === "cloud" ? cloudModel : models[0]!);
-    if (mode === "local" && terminal.interactive) terminal.say(`Installed: ${models.join(", ")}`);
+    const suggested = flags.model ?? env.OLLAMA_MODEL?.trim() ?? (mode === "cloud" ? cloudModel : models.voice[0]!);
+    if (mode === "local" && terminal.interactive) terminal.say(`Installed: ${models.voice.join(", ")}`);
     updates.OLLAMA_MODE = mode;
     updates.OLLAMA_MODEL = flags.model ?? (terminal.interactive ? await terminal.ask("Model", suggested) : suggested);
   }
@@ -242,7 +298,16 @@ export async function setupLocal(options: SetupOptions): Promise<{ checks: Check
 interface Connection {
   id: string;
   provider: string;
+  provider_account_name?: string | null;
+  provider_info?: { base_api_url?: string } | null;
   access_policy?: { allow_all?: boolean; name_prefix?: string; sprite_labels?: string[] } | null;
+}
+
+/** A custom connector is TypeSafe or Ollama when its name or base URL says so. Dashboard providers still match on provider. */
+function matchesPartner(connection: Connection, pattern: RegExp): boolean {
+  if (pattern.test(connection.provider)) return true;
+  if (connection.provider !== "custom_api") return false;
+  return pattern.test(connection.provider_account_name ?? "") || pattern.test(connection.provider_info?.base_api_url ?? "");
 }
 
 /** Sets up the hosted demo: a Sprite, its connectors, the service, and the Telegram webhook. */
@@ -316,25 +381,70 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
     telegramGateway = gateway(connection);
   }
 
-  terminal.say("\n3. Partner connectors\nBox holds the register. TypeSafe picks categories. Ollama writes the spoken line.");
+  terminal.say("\n3. Partner connectors\nBox holds the register. TypeSafe or Ollama picks categories. Ollama writes the spoken line.");
+  const savedDecision = { provider: saved.get("DECISION_PROVIDER"), model: saved.get("DECISION_MODEL") };
+  const wanted = flags.decision ?? savedDecision.provider;
+  if (wanted !== undefined && decisionChoice(wanted) === "ollama-local") {
+    throw new Error("A Sprite cannot reach a local Ollama. Use typesafe, ollama-cloud, or off for decisions.");
+  }
   const partners = [
     { key: "BOX_CONNECTION_ID", label: "Box", pattern: /^box$/i, required: true },
-    { key: "TYPESAFE_GATEWAY_URL", label: "TypeSafeAI", pattern: /typesafe/i, required: false },
-    { key: "OLLAMA_GATEWAY_URL", label: "Ollama Cloud", pattern: /ollama/i, required: false },
+    // Another decision provider leaves TypeSafe with nothing to do.
+    ...(wanted === undefined || wanted === "typesafe"
+      ? [{ key: "TYPESAFE_GATEWAY_URL", label: "TypeSafeAI", pattern: /typesafe/i, required: wanted === "typesafe" }] : []),
+    { key: "OLLAMA_GATEWAY_URL", label: "Ollama Cloud", pattern: /ollama/i, required: wanted === "ollama-cloud" },
   ];
   let available = await connections();
-  const missing = () => partners.filter(({ pattern }) => !available.some(({ provider }) => pattern.test(provider)));
+  const remembered: Connection[] = [];
+  if (options.connectorsFromKeys) {
+    const ensureCloud = async (kind: "ollama" | "typesafe", pattern: RegExp, token: string | undefined) => {
+      const key = token?.trim();
+      if (!key || available.some((connection) => matchesPartner(connection, pattern))) return;
+      const body = cloudConnector(kind, name, key);
+      const created = await api("/v1/oauth/connections/custom_api", "POST", body);
+      const connection = created.body?.connection as Connection | undefined;
+      if ((created.status !== 200 && created.status !== 201) || !connection?.id) {
+        throw new Error(`Could not create the ${kind} connector.`);
+      }
+      // The create response has no name or base URL, and matchesPartner needs one of them.
+      connection.provider_account_name = body.name;
+      connection.provider_info = { ...connection.provider_info, base_api_url: body.base_api_url };
+      if (!available.includes(connection)) available.push(connection);
+      remembered.push(connection);
+    };
+    await ensureCloud("ollama", /ollama/i, env.OLLAMA_API_KEY);
+    await ensureCloud("typesafe", /typesafe/i, env.TYPESAFE_API_KEY);
+  }
+  const missing = () => partners.filter(({ pattern }) => !available.some((connection) => matchesPartner(connection, pattern)));
   if (missing().length && terminal.interactive) {
     terminal.say(`Add these under Sprites > Connectors at ${connectors}: ${missing().map(({ label }) => label).join(", ")}.`);
     terminal.say(`Keys: TypeSafe ${typesafeKeys}, Ollama ${ollamaKeys}. Box signs in with the fictional account.`);
-    await terminal.ask("Press Enter when you are done. TypeSafe and Ollama can be skipped.");
+    await terminal.ask("Press Enter when you are done. Either TypeSafe or Ollama can pick categories, and both can be skipped.");
     available = await connections();
+    // A fresh list can omit the name and base URL of a connector this run just created.
+    for (const created of remembered) {
+      const listed = available.find((connection) => connection.id === created.id);
+      if (!listed) available.push(created);
+      else {
+        listed.provider_account_name ||= created.provider_account_name;
+        const base = listed.provider_info?.base_api_url || created.provider_info?.base_api_url;
+        if (base) listed.provider_info = { ...listed.provider_info, base_api_url: base };
+      }
+    }
   }
   const needs: Need[] = missing().filter(({ required }) => required || (!terminal.interactive && !flags.yes)).map(({ label, required }) => ({
     id: `connector-${label.toLowerCase().replaceAll(" ", "-")}`,
     action: `Add the ${label} connector under Sprites > Connectors.${required ? "" : " Optional: rerun with --yes to go without it."}`,
     url: connectors,
   }));
+  const connected = (pattern: RegExp) => available.some((connection) => matchesPartner(connection, pattern));
+  const likely = connected(/typesafe/i) ? "typesafe" : connected(/ollama/i) ? "ollama-cloud" : "off";
+  if (terminal.interactive) {
+    terminal.say("Jev on TypeSafe is recommended. Clef on Ollama Cloud is the alternative.");
+    terminal.say("Below 70% confidence, the speaking model names one category and shows no percentage.");
+  }
+  const decides = decisionChoice(wanted ?? (terminal.interactive
+    ? await terminal.ask("Who picks categories: typesafe, ollama-cloud, or off?", savedDecision.provider ?? "typesafe") : likely));
   const fileId = env.BOX_FILE_ID?.trim() || saved.get("BOX_FILE_ID")
     || (terminal.interactive ? await terminal.ask("Numeric Box file ID of the uploaded fixtures/accounts.json") : "");
   if (!/^\d+$/.test(fileId)) {
@@ -343,7 +453,7 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
 
   const providerValues: Record<string, string> = {};
   for (const { key, label, pattern } of partners) {
-    const connection = available.find(({ provider }) => pattern.test(provider));
+    const connection = available.find((connection) => matchesPartner(connection, pattern));
     if (!connection) continue;
     providerValues[key] = key === "BOX_CONNECTION_ID" ? connection.id : gateway(connection);
     const policy = connection.access_policy;
@@ -354,6 +464,9 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
     }
   }
 
+  const voiceModel = options.connectorsFromKeys
+    ? flags.model
+    : (flags.model ?? saved.get("OLLAMA_MODEL") ?? cloudModel);
   const values: Record<string, string> = {
     APP_MODE: "sprite",
     PORT: "8080",
@@ -367,7 +480,11 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
     TELEGRAM_CHAT_ID: chatId,
     TELEGRAM_WEBHOOK_SECRET: saved.get("TELEGRAM_WEBHOOK_SECRET") ?? randomSecret(),
     ...providerValues,
-    ...(providerValues.OLLAMA_GATEWAY_URL ? { OLLAMA_MODEL: flags.model ?? saved.get("OLLAMA_MODEL") ?? cloudModel } : {}),
+    ...(providerValues.OLLAMA_GATEWAY_URL && voiceModel ? { OLLAMA_MODEL: voiceModel } : {}),
+    // An unanswered choice stays open, so adding a connector later turns decisions on.
+    ...(decides === "off" ? (wanted ? { DECISION_PROVIDER: decides } : {}) : {
+      DECISION_PROVIDER: decides, DECISION_MODEL: decisionModel(flags, decides, savedDecision),
+    }),
     ...(/^\d+$/.test(fileId) ? { BOX_FILE_ID: fileId } : {}),
   };
   // Saved before stopping for a person, so a rerun keeps the pairing and secrets.
@@ -394,7 +511,10 @@ export async function setupSprite(options: SetupOptions): Promise<{ checks: Chec
   const broken = checks.filter(({ status }) => status === "failed");
   if (broken.length) {
     throw new NeedsPerson(broken.map(({ name: id, detail }) => ({
-      id: `check-${id}`, action: `The ${id} check failed on the Sprite: ${detail} Confirm its connector grants ${name} access.`, url: connectors,
+      id: `check-${id}`,
+      action: `The ${id} check failed on the Sprite: ${detail} Confirm its connector grants ${name} access.${
+        id === "decision" ? " Or rerun with another --decision." : ""}`,
+      url: connectors,
     })));
   }
   await inApp(`if sprite-env services get ${service} >/dev/null 2>&1; then sprite-env services restart ${service} --no-stream; `
@@ -443,15 +563,16 @@ export async function setupStatus({ env, directory, run = runCommand, fetch = gl
     local: {
       required: set(["TELEGRAM_BOT_TOKEN"], inEnv),
       setByPairing: set(["TELEGRAM_CHAT_ID"], inEnv),
-      optional: set(["TYPESAFE_API_KEY", "OLLAMA_MODE", "OLLAMA_MODEL"], inEnv),
+      optional: set(["DECISION_PROVIDER", "DECISION_MODEL", "OLLAMA_MODE", "OLLAMA_MODEL"], inEnv),
+      requiredForTypeSafe: set(["TYPESAFE_API_KEY"], inEnv),
       requiredForOllamaCloud: set(["OLLAMA_API_KEY"], inEnv),
     },
-    localOllama: { running: models.length > 0, models },
+    localOllama: { running: models.voice.length + models.decision.length > 0, models: models.voice, decisionModels: models.decision },
     sprite: {
       signedIn: account?.code === 0 && account.stdout.includes('"sprites"'),
       required: { ...set(["TELEGRAM_GATEWAY_URL", "TELEGRAM_CHAT_ID", "BOX_CONNECTION_ID"], inSprite),
         ...set(["BOX_FILE_ID"], (name) => inEnv(name) || inSprite(name)) },
-      optional: set(["TYPESAFE_GATEWAY_URL", "OLLAMA_GATEWAY_URL"], inSprite),
+      optional: set(["DECISION_PROVIDER", "DECISION_MODEL", "TYPESAFE_GATEWAY_URL", "OLLAMA_GATEWAY_URL"], inSprite),
     },
   };
 }
@@ -499,29 +620,54 @@ export function openTerminal(json: boolean): Terminal & { close(): void } {
   };
 }
 
-const usage = `Usage: bun run demo:setup [local|sprite|status] [options]
+const usage = `Usage: bun run demo:setup [local|sprite|status|apply] [options]
 
-  local    Telegram, TypeSafe, and Ollama on this computer. Writes .env.
+  local    Telegram, a decision model, and Ollama on this computer. Writes .env.
   sprite   The hosted demo on a Fly.io Sprite. Writes .env.sprite.
   status   What is ready. Changes nothing.
+  apply    Read the wizard block on stdin and finish setup. A secret passed as an argument is rejected.
 
   --sprite <name>       Sprite to create or update. Default julius-demo.
-  --ollama <mode>       local, cloud, or off for a local run.
-  --model <name>        Ollama model. Default is the smallest installed, or gemma4:31b in the cloud.
+  --decision <who>      typesafe, ollama-cloud, ollama-local, or off. Picks categories and checks generated lines.
+  --decision-model <m>  Default jev-latest, clef, or the smallest installed decision model.
+  --ollama <mode>       local, cloud, or off for what Julius says in a local run.
+  --model <name>        Ollama model for what Julius says. Default is the smallest installed, or deepseek-v4.1-flash in the cloud.
   --yes                 Approve creating the Sprite, granting connector access, and skipping optional connectors.
   --allow-public-url    Approve the public Sprite URL that Telegram needs.
   --replace-webhook     Approve disconnecting the bot's current webhook.
+  --terminal            Ask in this terminal instead of opening the browser.
   --json                Print one JSON result and never prompt.
 
 Secrets come from a hidden prompt, .env, or the environment. Never pass one as an option.
 Exit codes: 0 ready, 1 error, 2 a person needs to do something.`;
+
+export function setupCommand(
+  positionals: string[],
+  flags: { json?: boolean; terminal?: boolean },
+  interactive: boolean,
+): "wizard" | "apply" | "ask" | "status" | "local" | "sprite" {
+  const target = positionals[0];
+  if (target === "apply") {
+    if (positionals.length > 1) throw new Error("Paste the setup block into the terminal. Do not pass it as an argument.");
+    return "apply";
+  }
+  if (positionals.length > 1 || (target !== undefined && target !== "local" && target !== "sprite" && target !== "status")) {
+    throw new Error(usage);
+  }
+  if (target === "local" || target === "sprite" || target === "status") return target;
+  if (!interactive || flags.json) return "status";
+  if (flags.terminal) return "ask";
+  return "wizard";
+}
 
 async function main(): Promise<number> {
   const { values: flags, positionals } = parseArgs({
     allowPositionals: true,
     options: {
       sprite: { type: "string" }, ollama: { type: "string" }, model: { type: "string" },
+      decision: { type: "string" }, "decision-model": { type: "string" },
       yes: { type: "boolean" }, "allow-public-url": { type: "boolean" }, "replace-webhook": { type: "boolean" },
+      terminal: { type: "boolean" },
       json: { type: "boolean" }, help: { type: "boolean", short: "h" },
     },
   });
@@ -533,15 +679,37 @@ async function main(): Promise<number> {
   const terminal = openTerminal(json);
   const options: SetupOptions = { env: process.env, directory: join(import.meta.dir, ".."), terminal, flags };
   try {
-    const target = positionals[0] ?? (terminal.interactive ? await terminal.ask("Set up local or sprite?", "local") : "status");
-    if (positionals.length > 1 || !["local", "sprite", "status"].includes(target)) throw new Error(usage);
-    if (target === "status") {
+    const command = setupCommand(positionals, flags, terminal.interactive);
+    if (command === "wizard") {
+      const server = await serveWizard({ directory: options.directory, env: process.env });
+      console.log(server.url);
+      console.log("Paste the page's command into a second terminal in this folder.");
+      const opener = process.platform === "darwin" ? "open" : "xdg-open";
+      try {
+        const opened = Bun.spawn([opener, server.url], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+        await opened.exited;
+      } catch {
+        // The browser did not open. The URL above is already printed, and the page keeps serving.
+      }
+      return await new Promise<number>(() => {});
+    }
+    if (command === "status") {
       console.log(JSON.stringify(await setupStatus(options), null, json ? 0 : 2));
       return 0;
     }
-    const result = target === "local" ? await setupLocal(options) : await setupSprite(options);
+    const asked = command === "ask" ? await terminal.ask("Set up local or sprite?", "local") : command;
+    if (asked === "status") {
+      console.log(JSON.stringify(await setupStatus(options), null, json ? 0 : 2));
+      return 0;
+    }
+    if (asked !== "local" && asked !== "sprite" && asked !== "apply") throw new Error(usage);
+    const result = asked === "apply"
+      ? await applyHandoff(await new Response(Bun.stdin).text(), options)
+      : asked === "local" ? await setupLocal(options) : await setupSprite(options);
     const ok = result.checks.every(({ status }) => status !== "failed");
-    const next = target === "local" ? "STATE_DB=state/telegram-demo.sqlite bun run demo" : "Message the bot /check or /inbox.";
+    const next = (asked === "sprite" || "origin" in result)
+      ? "Message the bot /check or /inbox."
+      : "STATE_DB=state/telegram-demo.sqlite bun run demo";
     if (json) console.log(JSON.stringify({ ok, ...result, next }));
     else {
       for (const { name, status, detail } of result.checks) terminal.say(`${status.padEnd(6)} ${name.padEnd(8)} ${detail}`);

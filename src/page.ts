@@ -33,7 +33,7 @@ function renderBudgetCard(entry: BudgetEntry, replyError: boolean): string {
 
   return `<li id="check-in-${id}">
     <h3>${budgetLabels[kind]}</h3>
-    <p>${escapeHtml(text)}</p>
+    <p class="receipt">${escapeHtml(text)}</p>
     ${detail}
   </li>`;
 }
@@ -57,44 +57,73 @@ export function renderInbox(entries: InboxEntry[], budget: BudgetEntry[], replyE
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Check-in inbox · Julius Money</title>
   <style>
+    :root {
+      color-scheme: light;
+      --canvas: #f5f1e8; --paper: #fffcf5; --pine: #102d28;
+      --ink: #112a26; --copper: #ad633c; --rust: #884722; --sage: #dfe8df;
+      --sans: "Avenir Next", Avenir, system-ui, sans-serif;
+      --radius-control: .75rem; --radius-card: 1.25rem;
+    }
     * { box-sizing: border-box; }
     body {
-      margin: 0; color: #25251e; background: #f6f2e9;
-      font: 1rem/1.6 system-ui, sans-serif;
+      margin: 0; color: var(--ink); background: var(--canvas);
+      font: 1rem/1.6 var(--sans);
+      font-variant-numeric: lining-nums tabular-nums;
     }
     main { width: min(100% - 2rem, 40rem); margin: clamp(2.5rem, 10vw, 6rem) auto; }
-    header { border-top: 3px solid #35543f; padding-top: 1.2rem; margin-bottom: 1.8rem; }
-    .brand { color: #35543f; font-size: .95rem; font-weight: 700; }
-    h1 { margin: .35rem 0; font: 500 clamp(2.25rem, 8vw, 3.5rem)/1.1 Georgia, serif; }
+    header {
+      border: 2px solid var(--pine); border-radius: var(--radius-card);
+      padding: clamp(1rem, 4vw, 1.5rem); margin-bottom: 2rem;
+      background: var(--paper); box-shadow: 4px 4px 0 var(--pine);
+    }
+    .brand { color: var(--rust); font-size: 1rem; font-weight: 800; }
+    h1 { margin: .35rem 0; font: 850 clamp(2.25rem, 8vw, 3.5rem)/1.1 var(--sans); letter-spacing: -.04em; }
     p { margin: 0; overflow-wrap: anywhere; }
+    .receipt { white-space: pre-line; }
     section + section { margin-top: 2rem; }
-    h2 { margin: 0 0 .65rem; font: 500 1.6rem/1.15 Georgia, serif; }
-    h3 { margin: 0 0 .25rem; font-size: .95rem; color: #35543f; }
+    h2 { margin: 0 0 .65rem; font: 800 1.6rem/1.2 var(--sans); letter-spacing: -.025em; }
+    h3 { margin: 0 0 .25rem; font-size: .95rem; color: var(--pine); }
     .section-note { margin: 0 0 .85rem; }
     .budget-reply { display: grid; gap: .6rem; }
     label { font-size: .9rem; font-weight: 650; }
     input, textarea {
       display: block; width: 100%; min-height: 44px; padding: .45rem .6rem;
-      background: #fff; border: 1px solid #82796a; border-radius: .35rem;
+      background: var(--paper); border: 2px solid var(--pine); border-radius: var(--radius-control);
       color: inherit; font: inherit; font-weight: 400;
     }
     textarea { resize: vertical; }
     .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .25rem; }
-    .secondary { background: transparent; color: #35543f; box-shadow: inset 0 0 0 1px #35543f; }
-    .secondary:hover { background: #edf2eb; }
+    .secondary { background: transparent; color: var(--pine); box-shadow: none; }
+    .secondary:hover { background: var(--sage); }
     .reply-note { white-space: pre-wrap; }
     .error { color: #922d14; font-weight: 650; }
-    .muted { color: #5c5b50; }
+    .muted { color: #4d625b; }
     ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .9rem; }
-    li, .empty { background: #fffdfa; padding: 1.4rem; border: 1px solid #ded7ca; border-radius: .75rem; }
+    li, .empty {
+      background: var(--paper); padding: clamp(1rem, 4vw, 1.4rem);
+      border: 2px solid var(--pine); border-radius: var(--radius-card);
+    }
+    li { box-shadow: 3px 3px 0 var(--pine); }
+    li:target { outline: 3px solid var(--rust); outline-offset: 4px; }
     form, .saved { margin-top: 1rem; }
     button {
-      color: white; background: #35543f; border: 0; border-radius: .4rem;
+      color: var(--canvas); background: var(--pine); border: 2px solid var(--pine); border-radius: var(--radius-control);
       padding: .6rem 1rem; min-height: 44px; font: inherit; font-weight: 650; cursor: pointer;
+      box-shadow: 2px 2px 0 var(--copper);
+      transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
     }
-    button:hover { background: #263f2e; }
-    button:focus-visible { outline: 3px solid #ae5c26; outline-offset: 3px; }
-    .saved { display: inline-block; color: #35543f; font-weight: 650; }
+    button:hover { background: #264b41; }
+    button:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 var(--copper); }
+    :focus-visible { outline: 3px solid var(--rust); outline-offset: 4px; }
+    .saved {
+      display: inline-block; color: var(--pine); background: var(--sage);
+      border: 1px solid var(--pine); border-radius: var(--radius-control);
+      padding: .25rem .65rem; font-weight: 650;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      button { transition: none; }
+      button:active { transform: none; }
+    }
   </style>
 </head>
 <body>

@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
+import { decisionDetails, decisionProviders, type DecisionConfig } from "./decision";
 import type { OllamaConfig } from "./ollama";
 import type { TelegramConfig } from "./telegram";
-import type { TypeSafeConfig } from "./typesafe";
 
 interface CommonConfig {
   port: number;
@@ -9,7 +9,7 @@ interface CommonConfig {
   wakeToken: string;
   today: () => string;
   telegram?: TelegramConfig;
-  typesafe?: TypeSafeConfig;
+  decision?: DecisionConfig;
   ollama?: OllamaConfig;
 }
 
@@ -20,10 +20,36 @@ export interface SlackConfig {
   dmId: string;
 }
 
+export interface YnabConnector {
+  connectionId: string;
+  planId: string;
+}
+
+export interface PineconeConnector {
+  connectionId: string;
+  index: string;
+  cloud: string;
+  region: string;
+}
+
 export type Config = CommonConfig & (
-  | { mode: "local"; registerPath?: string }
-  | { mode: "sprite"; origin: string; box: { connectionId: string; fileId: string }; slack?: SlackConfig }
+  | { mode: "local"; registerPath?: string; budgetPath?: string }
+  | {
+    mode: "sprite";
+    origin: string;
+    box: { connectionId: string; fileId: string; budgetFileId?: string };
+    ynab?: YnabConnector;
+    pinecone?: PineconeConnector;
+    slack?: SlackConfig;
+  }
 );
+
+function optionalFileId(env: Env, name: string): { budgetFileId: string } | undefined {
+  const value = env[name]?.trim();
+  if (!value) return;
+  if (!/^\d+$/.test(value)) throw new Error(`${name} must be a numeric Box file ID.`);
+  return { budgetFileId: value };
+}
 
 function required(env: Env, name: string): string {
   const value = env[name]?.trim();
@@ -65,14 +91,18 @@ export function readConfig(env: Env): Config {
     statePath: resolve(env.STATE_DB ?? "state/inbox.sqlite"),
     today: () => asOf ?? calendar.format(new Date()),
     telegram: readTelegramConfig(env, mode),
-    typesafe: readTypeSafeConfig(env, mode),
+    decision: readDecisionConfig(env, mode),
     ollama: readOllamaConfig(env, mode),
   };
 
   if (mode === "local") {
+    if (env.YNAB_CONNECTION_ID?.trim() || env.YNAB_PLAN_ID?.trim()) {
+      throw new Error("YNAB_CONNECTION_ID is read from a Sprite. Use BUDGET_PATH locally.");
+    }
     return {
       ...common, mode,
       registerPath: env.REGISTER_PATH?.trim() || undefined,
+      budgetPath: env.BUDGET_PATH?.trim() || undefined,
       wakeToken: env.WAKE_TOKEN?.trim() || "hacksgiving-local-demo",
     };
   }
@@ -93,8 +123,49 @@ export function readConfig(env: Env): Config {
     origin,
     wakeToken,
     slack,
-    box: { connectionId: required(env, "BOX_CONNECTION_ID"), fileId: required(env, "BOX_FILE_ID") },
+    box: {
+      connectionId: required(env, "BOX_CONNECTION_ID"),
+      fileId: required(env, "BOX_FILE_ID"),
+      ...optionalFileId(env, "BOX_BUDGET_FILE_ID"),
+    },
+    ynab: ynabConnector(env),
+    pinecone: pineconeConnector(env),
   };
+}
+
+const planIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function pineconeConnector(env: Env): PineconeConnector | undefined {
+  const setting = (env.PINECONE ?? "off").trim().toLowerCase();
+  if (setting === "off") return;
+  if (setting !== "on") throw new Error("PINECONE must be on or off.");
+  const connectionId = env.PINECONE_CONNECTION_ID?.trim();
+  if (!connectionId) return;
+  if (!/^[a-zA-Z0-9_-]+$/.test(connectionId)) {
+    throw new Error("PINECONE_CONNECTION_ID must be the Sprites connector ID.");
+  }
+  const index = env.PINECONE_INDEX?.trim() || "julius-hacksgiving";
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,43}[a-z0-9])?$/.test(index)) {
+    throw new Error("PINECONE_INDEX must be a Pinecone index name.");
+  }
+  const cloud = env.PINECONE_CLOUD?.trim() || "aws";
+  const region = env.PINECONE_REGION?.trim() || "us-east-1";
+  if (!/^[a-z]{2,8}$/.test(cloud) || !/^[a-z0-9-]{1,32}$/.test(region)) {
+    throw new Error("PINECONE_CLOUD and PINECONE_REGION must name the Pinecone deployment.");
+  }
+  return { connectionId, index, cloud, region };
+}
+
+function ynabConnector(env: Env): YnabConnector | undefined {
+  const connectionId = env.YNAB_CONNECTION_ID?.trim();
+  const planId = env.YNAB_PLAN_ID?.trim();
+  if (!connectionId && !planId) return;
+  if (!connectionId || !/^[a-zA-Z0-9_-]+$/.test(connectionId)) {
+    throw new Error("YNAB_CONNECTION_ID must be the Sprites connector ID.");
+  }
+  if (!planId || !planIdPattern.test(planId)) throw new Error("YNAB_PLAN_ID must be the plan UUID.");
+  if (env.BOX_BUDGET_FILE_ID?.trim()) throw new Error("Set a Box budget file or a YNAB connector, not both.");
+  return { connectionId, planId };
 }
 
 function readSlackConfig(env: Env): SlackConfig | undefined {
@@ -136,29 +207,54 @@ export function telegramBaseURL(token: string): string {
   return `https://api.telegram.org/bot${token}`;
 }
 
-function readTypeSafeConfig(env: Env, mode: Config["mode"]): TypeSafeConfig | undefined {
-  const source = mode === "sprite" ? "TYPESAFE_GATEWAY_URL" : "TYPESAFE_API_KEY";
-  if (!env[source]?.trim()) return;
-  const model = env.TYPESAFE_MODEL?.trim() || "jev-latest";
-  return mode === "sprite"
-    ? { baseURL: gateway(env, source), model }
-    : { baseURL: "https://api.typesafe.ai", apiKey: required(env, source), model };
+/** Who picks categories is an explicit choice, so a stored key alone sends nothing. */
+function readDecisionConfig(env: Env, mode: Config["mode"]): DecisionConfig | undefined {
+  const choice = env.DECISION_PROVIDER?.trim() || "off";
+  if (choice === "off") return;
+  const provider = decisionProviders.find((name) => name === choice);
+  if (!provider) throw new Error(`DECISION_PROVIDER must be ${decisionProviders.join(", ")}, or off.`);
+  const model = env.DECISION_MODEL?.trim() || decisionDetails[provider].model;
+  if (provider === "typesafe") {
+    const connection = mode === "sprite"
+      ? { baseURL: gateway(env, "TYPESAFE_GATEWAY_URL") }
+      : { baseURL: "https://api.typesafe.ai", apiKey: required(env, "TYPESAFE_API_KEY") };
+    return { provider, ...connection, model, timeoutMs: 8_000 };
+  }
+  const place = provider === "ollama-cloud" ? "cloud" : "local";
+  return { provider, ...ollamaConnection(env, mode, place), model: ollamaModel(model, place) };
 }
 
-function readOllamaConfig(env: Env, mode: Config["mode"]): OllamaConfig | undefined {
-  const model = env.OLLAMA_MODEL?.trim();
-  if (!model) return;
-  if (mode === "sprite") return { baseURL: gateway(env, "OLLAMA_GATEWAY_URL"), model, timeoutMs: 15_000 };
-  // An exported cloud key alone must not send a local budget to the cloud.
-  const ollamaMode = env.OLLAMA_MODE?.trim() || "local";
-  if (ollamaMode === "cloud") {
-    return { baseURL: "https://ollama.com", apiKey: required(env, "OLLAMA_API_KEY"), model, timeoutMs: 15_000 };
+type OllamaPlace = "local" | "cloud";
+
+/** Where an Ollama request goes, whichever job it does. */
+function ollamaConnection(env: Env, mode: Config["mode"], place: OllamaPlace): { baseURL: string; apiKey?: string; timeoutMs: number } {
+  if (mode === "sprite") {
+    if (place === "local") throw new Error("A Sprite cannot reach a local Ollama. Use Ollama Cloud.");
+    return { baseURL: gateway(env, "OLLAMA_GATEWAY_URL"), timeoutMs: 15_000 };
   }
-  if (ollamaMode !== "local") throw new Error("OLLAMA_MODE must be local or cloud.");
+  if (place === "cloud") return { baseURL: "https://ollama.com", apiKey: required(env, "OLLAMA_API_KEY"), timeoutMs: 15_000 };
   const baseURL = (env.OLLAMA_URL?.trim() || "http://127.0.0.1:11434").replace(/\/+$/, "");
   if (!/^http:\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?$/.test(baseURL)) {
     throw new Error("OLLAMA_URL must be a loopback HTTP address.");
   }
   // A local model can need time to load on the first request.
-  return { baseURL, model, timeoutMs: 45_000 };
+  return { baseURL, timeoutMs: 45_000 };
+}
+
+/** Ollama names a cloud model `clef:cloud` through a local server and `clef` at ollama.com. */
+function ollamaModel(model: string, place: OllamaPlace): string {
+  const name = model.replace(/[:-]cloud$/, "");
+  if (place === "local" && name !== model) {
+    throw new Error(`${model} runs in Ollama's cloud. Choose Ollama Cloud, or a model installed on this computer.`);
+  }
+  return name;
+}
+
+function readOllamaConfig(env: Env, mode: Config["mode"]): OllamaConfig | undefined {
+  const model = env.OLLAMA_MODEL?.trim();
+  if (!model) return;
+  // An exported cloud key alone must not send a local budget to the cloud.
+  const place = mode === "sprite" ? "cloud" : env.OLLAMA_MODE?.trim() || "local";
+  if (place !== "local" && place !== "cloud") throw new Error("OLLAMA_MODE must be local or cloud.");
+  return { ...ollamaConnection(env, mode, place), model: ollamaModel(model, place) };
 }
