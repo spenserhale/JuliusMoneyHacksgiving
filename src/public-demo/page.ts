@@ -185,7 +185,7 @@ export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): st
           <article class="try-option hosted-option">
             <p class="small-label">No setup needed</p>
             <h3>Try in your browser.</h3>
-            <p>Sign in as ${demoName}, in the same month as these stories. Ask about the spending and try a check-in. Your choices stay in this browser.</p>
+            <p>Sign in as ${demoName}, in the same month as these stories. Answer check-ins, ask in chat, and catch up on charges with no category. You get your own copy.</p>
             <a class="button-link" href="${judgeOrigin}/web">Try the web demo <span aria-hidden="true">↗</span></a>
             <span class="option-footnote">Runs on the hosted demo account.</span>
           </article>

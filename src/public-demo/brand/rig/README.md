@@ -12,4 +12,4 @@ The hero and chat start skeptical with idle blinks. The hero then plays the `dat
 
 The existing image is light-DOM fallback if the module cannot load; the custom element's shadow tree replaces its rendering when ready. Layout space is reserved before either loads. No separate image-swap loader is needed.
 
-The rig is bundled into `landing.js` and `demo.js`; only `face.css` is copied as a separate stylesheet. After refreshing from the shared rig, keep the stylesheet attribute and declaration compatible, rebuild the public demo, run the tests, and check real browser submissions under the unchanged CSP.
+The rig is bundled into `landing.js`, and the app at `/web` serves these files as they are; only `face.css` is copied as a separate stylesheet. After refreshing from the shared rig, keep the stylesheet attribute and declaration compatible, rebuild the public demo, run the tests, and check real browser submissions under the unchanged CSP.

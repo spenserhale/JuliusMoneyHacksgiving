@@ -18,7 +18,7 @@ binding = "ASSETS"
 html_handling = "none"
 run_worker_first = true
 
-# Local Wrangler preview uses the bundled fixture and its own bindings.
+# Local Wrangler preview serves the walkthrough. /web needs the Sprite, so try the app with bun run demo:web.
 [env.fixture]
 routes = []
 vars = {}

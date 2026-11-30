@@ -29,7 +29,7 @@ interface AssistantOptions {
   transcript?: ChatLog;
 }
 
-export function assistantProviders(config: Config) {
+export function assistantProviders(config: Pick<Config, "decision" | "ollama" | "ownerName">) {
   return {
     judge: config.decision && createJudge(config.decision),
     voice: config.ollama && createVoice(config.ollama, undefined, config.ownerName),

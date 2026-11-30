@@ -8,7 +8,7 @@ import type { OllamaConfig } from "./ollama";
 import { fixChatUrl, renderNotice } from "./chat-reply";
 import { renderAssistantContent } from "./chat-rich";
 import { escapeHtml } from "./page";
-import { gearIconSvg, studioHead, studioRail, studioSettings, studioStyles } from "./studio";
+import { gearIconSvg, studioHead, studioRail, studioSettings, studioStyles, type StudioDemo } from "./studio";
 
 export interface ChatMessage {
   id: string;
@@ -412,7 +412,7 @@ function promptChips(): string {
 export function renderChat({
   messages, threads = [], activeId = "", defaultSessionId = "", connection, draft = "", error, readOnly = false,
   signedIn = false, pushEnabled = false, devReload = false, formAction = "/chat", efforts = [], effort = 0,
-  pending = 0, catchUp = false, ownerName, changes = false,
+  pending = 0, catchUp = false, ownerName, changes = false, demo,
 }: {
   messages: ChatMessage[];
   threads?: ThreadSummary[];
@@ -435,6 +435,7 @@ export function renderChat({
   ownerName?: string;
   /** The owner has turned changes on, so he can ask to make one. */
   changes?: boolean;
+  demo?: StudioDemo;
 }): string {
   const isEmpty = messages.length === 0;
   const initialMood = isEmpty ? "welcome" : "skeptical";
@@ -679,6 +680,8 @@ ${studioStyles}    .message-scroller { flex: 1; min-height: 0; display: flex; fl
     }
     .send-btn:disabled { opacity: .6; cursor: wait; }
     .send-btn svg { width: 18px; height: 18px; }
+    .dock-note { margin-top: .5rem; color: var(--muted); font-size: .8rem; text-align: center; }
+
     /* Effort: brain button and slider */
     .effort { flex: none; }
     .effort summary {
@@ -741,7 +744,7 @@ ${studioStyles}    .message-scroller { flex: 1; min-height: 0; display: flex; fl
 </head>
 <body data-chat-root data-omit-who="true" data-empty="${isEmpty}" data-mood="${initialMood}" data-typing="false">
 ${studioRail({
-    active: "chat", mood: initialMood, moodLabel: initialCopy, pending, catchUp,
+    active: "chat", mood: initialMood, moodLabel: initialCopy, pending, catchUp, demo,
     mobileAction: `<form class="new-chat-form mobile-only" method="post" action="/chat/new">
           <button type="submit" class="new-chat-btn new-chat-btn--compact" aria-label="New chat">${plusIconSvg}<span>New</span></button>
         </form>`,
@@ -789,12 +792,13 @@ ${studioRail({
                 </svg>
               </button>
             </form>
-            ${error ? `<p class="error-banner" role="alert">${escapeHtml(error)}</p>` : ""}`}
+            ${error ? `<p class="error-banner" role="alert">${escapeHtml(error)}</p>` : ""}
+            ${demo?.hosted ? '<p class="dock-note">Questions go to the host’s Ollama model. Keep your own money out of it.</p>' : ""}`}
       </div>
     </div>
   </section>
 ${studioSettings({
-    connection, signedIn,
+    connection, signedIn, demo,
     push: pushEnabled,
     conversations: threads.length > 0 ? `<section class="settings-section">
           <p class="settings-label">Conversations</p>
@@ -803,7 +807,7 @@ ${studioSettings({
             ${telegramThreads.map((t) => `<a href="${threadHref(t, defaultSessionId)}"${t.id === activeId ? ' aria-current="page"' : ""}>Telegram · ${escapeHtml(t.title)}</a>`).join("")}
           </div>
         </section>` : "",
-    help: `<a href="${fixChatUrl}" target="_blank" rel="noreferrer">Fix a chat problem <span aria-hidden="true">↗</span></a>`,
+    help: demo?.hosted ? "" : `<a href="${fixChatUrl}" target="_blank" rel="noreferrer">Fix a chat problem <span aria-hidden="true">↗</span></a>`,
   })}
   <script type="module" src="/chat-ui.js"></script>
   ${pushEnabled ? '<script src="/push-client.js" defer></script>' : ""}

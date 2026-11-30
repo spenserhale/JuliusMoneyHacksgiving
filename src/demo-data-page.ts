@@ -60,7 +60,7 @@ function latestDate(builtIn: boolean, today: string): string {
   return builtIn ? today : [today, calendarToday()].sort()[0]!;
 }
 
-function tools({ categories }: DemoStatus, today: string, latest: string, builtIn: boolean): string {
+function tools({ categories }: DemoStatus, today: string, latest: string, builtIn: boolean, demo: boolean): string {
   return `<li>
     <h3>Start over</h3>
     <p>Puts every sample charge${builtIn ? "" : " and budget amount"} back, removes charges added here, and forgets catch-up answers.</p>
@@ -85,13 +85,13 @@ function tools({ categories }: DemoStatus, today: string, latest: string, builtI
   <li>
     <h3>Try the daily question</h3>
     <p>Catch-up thinks it is ${today}.</p>
-    <div class="aside">${button("skip-day", "Skip to tomorrow", true)}${button("ping", "Send today's alert", true)}</div>
+    <div class="aside">${button("skip-day", "Skip to tomorrow", true)}${demo ? "" : button("ping", "Send today's alert", true)}</div>
   </li>`;
 }
 
-function body(status: DemoStatus, today: string, latest: string, builtIn: boolean): string {
+function body(status: DemoStatus, today: string, latest: string, builtIn: boolean, demo: boolean): string {
   if (status.state === "empty") return fill(status, today);
-  if (status.state === "filled") return tools(status, today, latest, builtIn);
+  if (status.state === "filled") return tools(status, today, latest, builtIn, demo);
   if (status.state === "read-only") {
     return `<li><h3>Writing is off</h3><p>Julius only reads this plan. To fill an empty throwaway plan, set <code>YNAB_WRITE_PLAN_ID</code> to the same plan and restart.</p></li>`;
   }
@@ -139,8 +139,8 @@ export async function renderDemoData({ demo, catchUp }: Context, done: string | 
   const open = status.url ? ` <a href="${attribute(status.url)}" target="_blank" rel="noreferrer">Open in YNAB</a>` : "";
   return page(`<section>
       <p class="muted section-note"><strong>${escapeHtml(status.planName)}</strong> · ${status.charges === 1 ? "1 transaction" : `${status.charges} transactions`}.${open}</p>
-      <ul>${body(status, catchUp.today(), latestDate(demo.builtIn, catchUp.today()), demo.builtIn)}</ul>
-    </section>${ownPlan}`, notice, options);
+      <ul>${body(status, catchUp.today(), latestDate(demo.builtIn, catchUp.today()), demo.builtIn, Boolean(options.demo))}</ul>
+    </section>${options.demo ? "" : ownPlan}`, notice, options);
 }
 
 function isDate(value: string): boolean {

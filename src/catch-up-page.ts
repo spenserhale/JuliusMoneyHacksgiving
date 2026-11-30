@@ -156,7 +156,8 @@ function page(content: string, options: PageOptions, note = "", demoLink = false
 }
 
 export function renderCatchUp(view: CatchUpView, options: PageOptions): string {
-  const note = view.demo ? "Fictional demo plan. Answers file into the demo, not a real YNAB account."
+  const note = options.demo ? "A fictional YNAB plan of its own, apart from the inbox and chat. Answers file into your copy of it."
+    : view.demo ? "Fictional demo plan. Answers file into the demo, not a real YNAB account."
     : view.writes ? "Answers are filed in your YNAB plan when you press them."
     : "Read-only. Answers stay in Julius and YNAB does not change.";
   return page(`<section>${body(view)}</section>

@@ -377,7 +377,7 @@ export const devReloadJs = `
 `.trimStart();
 
 export const chatUiJs = `
-import "/rig/julius-face.js";
+import "./rig/julius-face.js";
 
 (() => {
   const root = document.querySelector("[data-chat-root]");

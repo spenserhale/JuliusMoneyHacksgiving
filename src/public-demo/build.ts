@@ -1,4 +1,4 @@
-import { lstat, mkdir, readdir } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderPublicDemo } from "./page";
@@ -10,7 +10,7 @@ const destination = fileURLToPath(new URL("../../dist/public-demo", import.meta.
 export async function buildPublicDemo(output = destination): Promise<void> {
   const demo = createSavingsDemo();
   const script = await Bun.build({
-    entrypoints: ["demo.ts", "landing.ts"].map((file) => fileURLToPath(new URL(file, import.meta.url))),
+    entrypoints: [fileURLToPath(new URL("landing.ts", import.meta.url))],
     target: "browser",
     minify: true,
   });
@@ -20,7 +20,6 @@ export async function buildPublicDemo(output = destination): Promise<void> {
   const files = {
     "index.html": renderPublicDemo(demo),
     ...renderStoryPages(),
-    "demo.js": scripts["demo.js"],
     "landing.js": scripts["landing.js"],
     "demo.css": Bun.file(new URL("demo.css", import.meta.url)),
     "clips.css": Bun.file(new URL("clips.css", import.meta.url)),
@@ -30,6 +29,8 @@ export async function buildPublicDemo(output = destination): Promise<void> {
     "favicon.png": Bun.file(new URL("brand/favicon.png", import.meta.url)),
   };
   await mkdir(output, { recursive: true });
+  // An earlier build made this. /web no longer has a page of its own.
+  await rm(join(output, "demo.js"), { force: true });
   if (!(await lstat(output)).isDirectory() || (await readdir(output, { withFileTypes: true }))
     .some((entry) => !entry.isFile() || !Object.hasOwn(files, entry.name))) {
     throw new Error("The public demo output directory contains unexpected files. Move them before rebuilding.");

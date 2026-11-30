@@ -31,11 +31,11 @@ test("public build emits only static sample assets even with live settings", asy
     expect(run.exitCode).toBe(0);
     expect(await readdir(folder)).toEqual(["site"]);
     expect((await readdir(output)).sort()).toEqual([
-      "clips.css", "demo.css", "demo.js", "face.css", "favicon.png", "index.html", "julius-pleased.svg", "julius.png", "landing.js",
+      "clips.css", "demo.css", "face.css", "favicon.png", "index.html", "julius-pleased.svg", "julius.png", "landing.js",
       "story-data.html", "story-delivery.html", "story-goals.html", "story-reallocation.html", "story-streaming.html",
     ]);
     const html = await readFile(join(output, "index.html"), "utf8");
-    const script = await readFile(join(output, "demo.js"), "utf8") + await readFile(join(output, "landing.js"), "utf8");
+    const script = await readFile(join(output, "landing.js"), "utf8");
     expect(html).toContain('rel="canonical" href="https://hacksgiving.julius.money/"');
     expect(html).toContain('href="https://julius.money/"');
     expect(html).toContain('href="https://docs.julius.money/"');
@@ -202,43 +202,4 @@ test("the finished sample month has nothing over budget and matches what the pag
   expect(Object.fromEntries(closing.categories.map(({ id, availableMinor }) => [id, availableMinor])))
     .toEqual({ groceries: 4500, dining: 4500, fun: 2200, gas: 0, books: 601, streaming: 401 });
   expect(createSavingsDemo().goals).toMatchObject({ gasLeft: "$0.00", funLeft: "$22.00", total: "$122.02" });
-});
-
-test("sample decisions survive reload, ignore repeat answers, and reset only demo cards", async () => {
-  const { createDemoAnswers } = await import("../src/public-demo/demo");
-  const localValues = new Map([["another-app", "untouched"]]);
-  const storage = {
-    getItem: (key: string) => localValues.get(key) ?? null,
-    setItem: (key: string, value: string) => { localValues.set(key, value); },
-    removeItem: (key: string) => { localValues.delete(key); },
-  };
-  const cards = ["hbo-2026-11", "juniper-books", "doordash-2026-11-25", "gas-2026-11"];
-  const visitor = createDemoAnswers(storage);
-  expect(visitor.save(cards[0], "keep")).toBe("keep");
-  expect(visitor.save(cards[1], "category:books")).toBe("category:books");
-  expect(visitor.save(cards[1], "acknowledge")).toBe("category:books");
-  expect(visitor.save(cards[2], "acknowledge")).toBe("acknowledge");
-  expect(visitor.save(cards[3], "acknowledge")).toBe("acknowledge");
-
-  const reloaded = createDemoAnswers(storage);
-  expect(cards.map(reloaded.get)).toEqual(["keep", "category:books", "acknowledge", "acknowledge"]);
-  expect(cards.map(createDemoAnswers().get)).toEqual([null, null, null, null]);
-  reloaded.reset(cards);
-  expect(cards.map(reloaded.get)).toEqual([null, null, null, null]);
-  expect([...localValues]).toEqual([["another-app", "untouched"]]);
-  expect(reloaded.save(cards[1], "acknowledge")).toBe("acknowledge");
-});
-
-test("sample controls can record and reset answers when browser storage is blocked", async () => {
-  const { createDemoAnswers } = await import("../src/public-demo/demo");
-  const blocked = () => { throw new Error("Storage blocked"); };
-  const answers = createDemoAnswers({
-    getItem: blocked,
-    setItem: blocked,
-    removeItem: blocked,
-  });
-  expect(answers.save("movie-club", "keep")).toBe("keep");
-  expect(answers.get("movie-club")).toBe("keep");
-  answers.reset(["movie-club"]);
-  expect(answers.get("movie-club")).toBeNull();
 });

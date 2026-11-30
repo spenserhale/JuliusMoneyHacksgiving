@@ -1,3 +1,4 @@
+import { spokenMonth } from "@julius-money/core";
 import type { Approval } from "./approvals";
 import { needsCategory, type BudgetEntry, type CardNote, type InboxEntry } from "./inbox";
 import { budgetLabels, escapeHtml } from "./page";
@@ -240,7 +241,8 @@ export function renderInbox(
     content: `<header class="tally">
         ${options.ownerName ? `<p class="hello">Welcome, ${escapeHtml(options.ownerName)}.</p>` : ""}
         <p class="count">${tally}</p>
-        ${options.checked ? checkedLine(options.checked) : ""}
+        ${options.demo ? `<p class="muted">A made-up ${spokenMonth(options.demo.date.slice(0, 7))}. Your answers stay in your own copy.</p>`
+          : options.checked ? checkedLine(options.checked) : ""}
         ${options.activity ? '<p class="muted"><a href="/activity">What Julius has been doing</a></p>' : ""}
         ${parts.length > 1 ? `<nav class="jump" aria-label="Parts of the inbox">${parts.map(({ id, label, size }) => `<a class="chip" href="#${id}">${label} <b>${size}</b></a>`).join("")}</nav>` : ""}
       </header>

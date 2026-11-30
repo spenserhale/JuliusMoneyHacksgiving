@@ -36,10 +36,10 @@ export const inboxUiJs = `
       const target = form.getAttribute("action");
       const text = (pressed && pressed.dataset.toast) || form.dataset.toast
         || (form.elements.category && form.elements.category.value) || "";
-      const stamp = target.startsWith("/keep/") ? "Kept"
+      const stamp = target.includes("/keep/") ? "Kept"
         : pressed && pressed.value === "acknowledge" ? "Seen"
         : form.classList.contains("budget-reply") ? "Answered" : "Approved";
-      if (target.startsWith("/chat/")) return;
+      if (target.includes("/chat/")) return;
       try { sessionStorage.setItem(key, JSON.stringify({ text, stamp, top: desk.scrollTop })); } catch {}
     });
   }

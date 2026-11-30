@@ -13,11 +13,11 @@ bun install --frozen-lockfile
 bun run demo:web
 ```
 
-This builds the submission assets, then starts on port 8080 (set `PORT` to use another). Open `/` for the story. `/web` asks for a shared password before the check-ins, chat, or **Reset demo** control. The password is `Hacksgiving` unless `PUBLIC_DEMO_PASSWORD` in the environment file sets another one, the same way the personal edition keeps its settings in an environment file. Local mode uses [the sample month](src/public-demo/sample-month.ts) the stories tell, unless `REGISTER_PATH` or `BUDGET_PATH` names another, and labels the page as a local preview. Configure Ollama with the existing `OLLAMA_MODEL` and local/cloud settings to enable questions. Without it, the check-ins still work and the page explains that live replies are unavailable. To configure your own providers, run `bun run demo:setup local` in your terminal.
+This builds the submission assets, then starts on port 8080 (set `PORT` to use another). Open `/` for the story. `/web` asks for a shared password, then opens the app: the inbox, chat, catch-up, and the activity log. Each visitor gets their own copy, and **Reset demo** puts it back. The password is `Hacksgiving` unless `PUBLIC_DEMO_PASSWORD` in the environment file sets another one, the same way the personal edition keeps its settings in an environment file. Local mode uses [the sample month](src/public-demo/sample-month.ts) the stories tell, unless `REGISTER_PATH` or `BUDGET_PATH` names another. Catch-up works on [the fictional plan](fixtures/ynab-demo.json), whatever YNAB settings the file holds. Configure Ollama with the existing `OLLAMA_MODEL` and local/cloud settings to enable questions, `DECISION_PROVIDER` for category suggestions, and `AGENT_MODEL` to let chat propose changes. Without them, check-ins and catch-up still work. To configure your own providers, run `bun run demo:setup local` in your terminal. [How the web demo works](docs/specs/web-demo.md)
 
-### Cloudflare Worker and local fixture preview
+### Cloudflare Worker and local preview
 
-In production, the Worker serves the walkthrough at `/` and sends judge requests at `/web` to the dedicated Sprite for live chat. Both the live demo and the local fixture preview use the fictional register as of November 25, 2026. Visitors can answer renewal and budget cards and reset their choices in their browser.
+In production, the Worker serves the walkthrough at `/` and sends judge requests at `/web` to the dedicated Sprite, which runs the app. It uses the fictional register as of November 25, 2026.
 
 Build and run the local Worker preview with Wrangler 4:
 
@@ -27,7 +27,7 @@ wrangler deploy --config wrangler.toml --env fixture --dry-run
 CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev --config wrangler.toml --env fixture --local --ip 127.0.0.1
 ```
 
-Open <http://127.0.0.1:8787/> for the walkthrough and <http://127.0.0.1:8787/web> for the demo. The walkthrough's own links open the hosted demo. The fixture preview accepts `Hacksgiving` and runs without a model connection. The hosted judge demo uses `Hacksgiving` too, and its password page gives a hint. Static assets come from `dist/public-demo/`.
+Open <http://127.0.0.1:8787/> for the walkthrough. Its links open the hosted demo. The app cannot run inside the Worker, so `/web` in this preview points to `bun run demo:web`. Static assets come from `dist/public-demo/`.
 
 From a Cloudflare account with access to the `julius.money` zone, publish the same build with:
 
@@ -41,9 +41,9 @@ Cloudflare adds its Web Analytics script to each page. [policy.ts](src/public-de
 
 ### Dedicated judge Sprite with live replies
 
-The production Worker forwards `GET /web`, `GET /web/`, `POST /web/login`, and `POST /web/chat` to `julius-hacksgiving`. The Sprite checks the Worker secret on every request and accepts forms only from `https://hacksgiving.julius.money`. A successful password form sets a secure, HTTP-only cookie for the judge site. Set `PUBLIC_DEMO_PASSWORD` on the Sprite. The judge demo uses `Hacksgiving`, which the password page hints at. Change the hint in `src/public-demo/web-page.ts` if you change the password.
+The production Worker forwards the pages, forms, and app assets listed in [web-routes.ts](src/public-demo/web-routes.ts) to `julius-hacksgiving` and answers 404 to the rest. The Sprite checks the Worker secret on every request and accepts forms only from `https://hacksgiving.julius.money`. A successful password form sets a secure, HTTP-only cookie that names the visitor's copy and is signed. Set `PUBLIC_DEMO_PASSWORD` on the Sprite. The judge demo uses `Hacksgiving`, which the password page hints at. Change the hint in `src/public-demo/web-page.ts` if you change the password.
 
-Give only the dedicated judge Sprite access to an Ollama Cloud connector. Copy its gateway base URL from the connector details, leaving off `/api/chat`. The gateway supplies the provider credential. Judge mode reads only [the sample month](src/public-demo/sample-month.ts) the stories tell and uses the selected Ollama model for chat. The private owner setup is documented separately below. [Fly.io Ollama Cloud connector](https://fly.io/sprites/ecosystem/#use-sprites-with-ollama-cloud)
+Give only the dedicated judge Sprite access to an Ollama Cloud connector. Copy its gateway base URL from the connector details, leaving off `/api/chat`. The gateway supplies the provider credential. Judge mode reads only [the sample month](src/public-demo/sample-month.ts) the stories tell and uses the selected Ollama model for chat. `AGENT_MODEL` lets chat propose changes, on the same connector. `DECISION_PROVIDER=typesafe` with `TYPESAFE_GATEWAY_URL` adds category suggestions. Both are optional. The private owner setup is documented separately below. [Fly.io Ollama Cloud connector](https://fly.io/sprites/ecosystem/#use-sprites-with-ollama-cloud)
 
 On the judge Sprite, create `/home/sprite/.config/julius-judge/service.env` with permissions `0600` and these settings. Supply a real connector URL and the same random secret in both the Sprite environment and the Worker secret store. Use 32 to 256 URL-safe characters for the secret.
 
@@ -56,6 +56,9 @@ PUBLIC_DEMO_PASSWORD=Hacksgiving
 JUDGE_PROXY_SECRET=<shared-random-secret>
 OLLAMA_GATEWAY_URL=https://api.sprites.dev/v1/gateway/ollama/<connector-id>
 OLLAMA_MODEL=gemma4:31b
+AGENT_MODEL=mimo-v2.6-flash
+DECISION_PROVIDER=typesafe
+TYPESAFE_GATEWAY_URL=https://api.sprites.dev/v1/gateway/<connector-type>/<connector-id>
 AS_OF=2026-11-25
 ```
 
@@ -81,9 +84,9 @@ wrangler secret put JUDGE_PROXY_SECRET --config wrangler.toml --env=""
 wrangler deploy --config wrangler.toml --env=""
 ```
 
-Confirm the native Sprite's `/web` returns HTTP 403 without the secret. On the judge site, confirm `/` serves the walkthrough, `/web` accepts the demo password, and chat can answer a question about the sample budget.
+Confirm the native Sprite's `/web` returns HTTP 403 without the secret. On the judge site, confirm `/` serves the walkthrough, `/web` accepts the demo password, the inbox takes an answer, catch-up files one, and chat can answer a question about the sample budget.
 
-Each visitor IP gets 20 authenticated chat attempts per rolling hour. The service accepts up to 120 attempts total per rolling hour and three simultaneous chats. It returns HTTP 429 with `Retry-After` before calling Ollama when a limit applies. The Worker copies Cloudflare's connecting IP into a private proxy header. SQLite keeps hashed visitor keys and attempt times across service restarts. Use a persistent filesystem for the database. Questions are limited to 1,000 characters. The service does not store questions or answers. The model provider may retain requests under its own policies. Check-in choices stay in browser storage and **Reset demo** clears them.
+Each visitor IP gets 20 authenticated chat attempts per rolling hour and can start 60 copies of the app. The service accepts up to 120 attempts total per rolling hour and three simultaneous chats. It returns HTTP 429 with `Retry-After` before calling Ollama when a limit applies. With `AGENT_MODEL`, one question can take several model calls. The Worker copies Cloudflare's connecting IP into a private proxy header. SQLite keeps hashed visitor keys and attempt times across service restarts. Use a persistent filesystem for the database. Questions are limited to 1,000 characters. A visitor's answers, questions, and replies are kept in their copy, in `visitors/` beside the limits database. **Reset demo** deletes a copy, and so does the first visit after it has sat 12 hours. The model provider may retain requests under its own policies.
 
 ### Build only the explanation
 

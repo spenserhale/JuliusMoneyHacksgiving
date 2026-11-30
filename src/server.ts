@@ -39,11 +39,13 @@ import { RunLog } from "./runs";
 import { annotatePurchases } from "./similar";
 import { createSpriteHold } from "./sprite-hold";
 import { openState } from "./state";
+import type { StudioDemo } from "./studio";
 import { pollUpdates, type TelegramUpdate } from "./telegram";
 
 const personId = "owner";
 const maxSuggestions = 20;
 const suggestionWaitMs = 20_000;
+const visitorSuggestionWaitMs = 2_500;
 const telegramJob = "telegram";
 
 const responseHeaders = {
@@ -62,6 +64,17 @@ interface WakeResult {
   outreach?: MomentKind | "catch-up";
   /** Jobs that failed every attempt and wait for the owner. */
   deadJobs?: number;
+}
+
+/** Why a visitor's question was turned away. Only a web demo copy reads it, from the server in front of it. */
+export const chatRefusedHeader = "X-Demo-Chat-Refused";
+
+export interface ServerOptions {
+  devReload?: boolean;
+  /** Set on one visitor's copy of the app at /web. */
+  demo?: StudioDemo;
+  /** Shared by every visitor's copy, so the same charge is ranked once. */
+  providers?: ReturnType<typeof assistantProviders>;
 }
 
 function textResponse(body: string, status: number, headers?: Record<string, string>): Response {
@@ -100,7 +113,7 @@ export function startServer(
   source: RenewalSource & Partial<Pick<RegisterSource, "readRegister">> = createRegisterSource(config, config.statePath),
   directReachout: Reachout | undefined = createReachout(config),
   pushFetch?: Fetch,
-  options?: { devReload?: boolean },
+  options?: ServerOptions,
 ) {
   const inbox = new Inbox(config.statePath);
   const chat = new ChatLog(config.statePath);
@@ -114,8 +127,10 @@ export function startServer(
   const devReload = config.mode === "local" && Boolean(options?.devReload);
   const bootId = randomUUID();
   const devClients = new Set<ReadableStreamDefaultController<Uint8Array>>();
-  const { judge, voice } = assistantProviders(config);
-  const efforts = effortTiers(config.ollama);
+  const { judge, voice } = options?.providers ?? assistantProviders(config);
+  const demo = options?.demo;
+  // A visitor gets the configured model. The stronger ones can think for minutes on the host's account.
+  const efforts = demo ? [] : effortTiers(config.ollama);
   const wakeToken = digest(config.wakeToken);
   const webhookSecret = config.telegram?.webhookSecret ? digest(config.telegram.webhookSecret) : undefined;
   const webPushReachout = push && !config.telegram && !(config.mode === "sprite" && config.slack)
@@ -204,7 +219,7 @@ export function startServer(
   const allowedOrigin = (port: number) => config.mode === "sprite"
     ? config.origin
     : `http://127.0.0.1:${port}`;
-  const pageOptions = { signedIn: Boolean(auth), pushEnabled: Boolean(push), devReload, catchUp: Boolean(catchUp) };
+  const pageOptions = { signedIn: Boolean(auth), pushEnabled: Boolean(push), devReload, catchUp: Boolean(catchUp), demo };
 
   /** When the schedule last woke Julius, for the inbox. A local run that no schedule wakes says nothing. */
   const lastCheck = () => {
@@ -414,7 +429,9 @@ export function startServer(
     activeWakes.add(suggestions);
     void suggestions.finally(() => activeWakes.delete(suggestions));
     let timer: Timer | undefined;
-    await Promise.race([suggestions, new Promise<void>((resolve) => { timer = setTimeout(resolve, suggestionWaitMs); })]);
+    await Promise.race([suggestions, new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, demo ? visitorSuggestionWaitMs : suggestionWaitMs);
+    })]);
     clearTimeout(timer);
     return result
       ? Response.json(result, { headers: responseHeaders })
@@ -472,6 +489,8 @@ export function startServer(
     const session = browserSession(request);
     const parsed = await readChatPost(request);
     if ("error" in parsed) return chatPage(session, origin, 400, parsed.error, parsed.draft, request.url, effortCookie(request.headers.get("Cookie")));
+    const refused = demo && request.headers.get(chatRefusedHeader);
+    if (refused) return chatPage(session, origin, 429, refused, parsed.message, request.url);
 
     const requested = new URL(request.url).searchParams.get("thread");
     const targetThread = requested && chat.isWebThreadOf(requested, session)
@@ -502,7 +521,7 @@ export function startServer(
     const acted = card?.open && needsCategory.has(card.kind) ? undefined
       : await actFromWeb(parsed.message, earlier, card?.open ? card.text : undefined);
     const replies: ChatReply[] = acted ? [{ role: "assistant", text: acted }] : await ownerReply({
-      voice: ollama && createVoice(ollama, undefined, config.ownerName), ollama, facts, registerFailed, sprite: config.mode === "sprite", question: parsed.message,
+      voice: ollama && createVoice(ollama, undefined, config.ownerName), ollama, facts, registerFailed, sprite: config.mode === "sprite", visitor: Boolean(demo?.hosted), question: parsed.message,
       open: open.length,
       // A model that reads its own error messages starts repeating them.
       history: earlier.flatMap(({ role, text }) => role === "notice" ? [] : [{ role, content: text }]),

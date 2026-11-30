@@ -6,6 +6,8 @@ date: 2026-11-30
 decision-makers: agent, implementing the user's request
 ---
 
+> [0009](0009-web-demo-runs-the-app.md) changes where answers are kept and what `/web` shows.
+
 ## Context
 
 The user requested a public submission explainer and `/web` using their Box register and Ollama subscription. The existing server exposes the owner's durable inbox behind Sprite authentication or loopback. Its Telegram mode deliberately disables browser inbox routes on a public Sprite.

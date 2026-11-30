@@ -1,35 +1,39 @@
-import { budgetCheckIns, selectDueRenewalCheckIns } from "@julius-money/core";
 import { Database } from "bun:sqlite";
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assistantProviders, chatFacts } from "../assistant";
+import { assistantProviders } from "../assistant";
 import { demoName } from "../demo-person";
 import { createRegisterSource, type Register, type RegisterSource } from "../box";
-import { readConfig, type Config } from "../config";
-import { createVoice, isGrounded, type OllamaConfig, type Voice } from "../ollama";
-import { renewalPromptText, renewalWindowDays } from "../renewal-copy";
+import { readAgentConfig, readConfig, readDecisionConfig, type Config } from "../config";
+import { inboxUiJs } from "../inbox-ui";
+import type { OllamaConfig } from "../ollama";
+import { brandAsset, chatUiJs, rigAsset, type RigAssetName } from "../pwa";
 import { buildPublicDemo } from "./build";
+import { appPolicy } from "./policy";
 import { formType, maxFormBytes, proxyAddressHeader, proxySecretHeader, validProxySecret, visitorAddress } from "./proxy";
 import { sampleRegister } from "./sample-month";
 import { storyRoutes } from "./story-routes";
-import { renderWebDemo, renderWebGate, type WebDemoState } from "./web-page";
+import { createVisitors, visitMs } from "./visitors";
+import { renderWebGate, renderWebNotice } from "./web-page";
+import { webBase, webQuery, webRoute } from "./web-routes";
 
 interface PublicDemoOptions {
   assetsDirectory?: string;
   source?: Pick<RegisterSource, "readRegister">;
-  voice?: Voice;
-  judge?: ReturnType<typeof assistantProviders>["judge"];
   origin?: string;
   hosted?: boolean;
   /** Shared /web password. Blank or omitted uses Hacksgiving. */
   password?: string;
   proxySecret?: string;
   rateDbPath?: string;
+  /** Where visitors' copies are kept. Omitted, they last as long as the server. */
+  visitorsPath?: string;
 }
 
-interface JudgeConfig extends Pick<Config, "port" | "today"> {
+interface JudgeConfig extends Pick<Config, "port" | "today" | "decision" | "agent"> {
   mode: "judge";
   ollama: OllamaConfig;
 }
@@ -37,16 +41,18 @@ interface JudgeConfig extends Pick<Config, "port" | "today"> {
 const chatsPerHour = 20;
 const totalChatsPerHour = 120;
 const simultaneousChats = 3;
+const copiesPerHour = 60;
 const hourMs = 60 * 60 * 1000;
 const sessionLabel = "julius-public-web-demo";
+const sessionCookie = /(?:^|;\s*)demo_session=([a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})\.([\w-]{43})(?:;|$)/;
 
 const htmlType = "text/html; charset=utf-8";
+const scriptType = "text/javascript; charset=utf-8";
 const assets = new Map<string, [string, string]>([
   ["/", ["index.html", htmlType]],
   ["/demo.css", ["demo.css", "text/css; charset=utf-8"]],
   ["/clips.css", ["clips.css", "text/css; charset=utf-8"]],
   ["/face.css", ["face.css", "text/css; charset=utf-8"]],
-  ["/demo.js", ["demo.js", "text/javascript; charset=utf-8"]],
   ["/landing.js", ["landing.js", "text/javascript; charset=utf-8"]],
   ["/julius.png", ["julius.png", "image/png"]],
   ["/julius-pleased.svg", ["julius-pleased.svg", "image/svg+xml"]],
@@ -59,7 +65,7 @@ for (const route of storyRoutes) {
 }
 const headers = {
   "Cache-Control": "no-store",
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+  "Content-Security-Policy": appPolicy,
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
 };
@@ -77,11 +83,6 @@ function publicOrigin(value: string): string {
   return url.origin;
 }
 
-// Opaque browser keys keep connector and register identifiers out of page markup.
-function browserKey(key: string): string {
-  return createHash("sha256").update(key).digest("hex");
-}
-
 function digest(value: string): Buffer {
   return createHash("sha256").update(value).digest();
 }
@@ -91,6 +92,7 @@ function chatQuota(path = ":memory:") {
   const db = new Database(path);
   db.exec("PRAGMA busy_timeout = 1000");
   db.exec("CREATE TABLE IF NOT EXISTS chat_attempts (visitor TEXT NOT NULL, time INTEGER NOT NULL)");
+  db.exec("CREATE TABLE IF NOT EXISTS copies (visitor TEXT NOT NULL, time INTEGER NOT NULL)");
   const prune = db.query("DELETE FROM chat_attempts WHERE time <= ?");
   const stats = db.query<{ count: number; oldest: number }, [string]>(
     "SELECT count(*) AS count, min(time) AS oldest FROM chat_attempts WHERE visitor = ?",
@@ -108,10 +110,41 @@ function chatQuota(path = ":memory:") {
     if (busy) return { reason: "busy", retryMs: 60_000 };
     insert.run(visitor, now);
   });
-  return { admit: admit.immediate, close: () => db.close() };
+  /** One address can only start so many copies of the app. */
+  const admitCopy = db.transaction((visitor: string, now: number) => {
+    db.query("DELETE FROM copies WHERE time <= ?").run(now - hourMs);
+    const { count } = db.query<{ count: number }, [string]>("SELECT count(*) AS count FROM copies WHERE visitor = ?").get(visitor)!;
+    if (count >= copiesPerHour) return false;
+    db.query("INSERT INTO copies (visitor, time) VALUES (?, ?)").run(visitor, now);
+    return true;
+  });
+  return { admit: admit.immediate, admitCopy: admitCopy.immediate, close: () => db.close() };
 }
 
-/** The judge service only uses the bundled sample month and its authorized Ollama connector. */
+/** Every copy ranks the same sample charges, so each question is asked once. An owner's reply is never remembered. */
+function remember<A extends unknown[], R>(ask: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+  const asked = new Map<string, Promise<R>>();
+  return (...args) => {
+    if (args[2] !== undefined) return ask(...args);
+    const key = JSON.stringify(args);
+    const known = asked.get(key);
+    if (known) return known;
+    const answer = ask(...args);
+    asked.set(key, answer);
+    answer.catch(() => asked.delete(key));
+    return answer;
+  };
+}
+
+function sharedProviders(config: Parameters<typeof assistantProviders>[0]): ReturnType<typeof assistantProviders> {
+  const { judge, voice } = assistantProviders(config);
+  return {
+    judge: judge && { ...judge, decide: remember(judge.decide) },
+    voice: voice && { ...voice, choose: voice.choose && remember(voice.choose) },
+  };
+}
+
+/** The judge service only uses the bundled sample month and the connectors its own settings name. */
 export function startJudgeDemoServer(env: Record<string, string | undefined>) {
   if (!validProxySecret(env.JUDGE_PROXY_SECRET)) {
     throw new Error("Set JUDGE_PROXY_SECRET to 32–256 URL-safe characters.");
@@ -125,15 +158,17 @@ export function startJudgeDemoServer(env: Record<string, string | undefined>) {
   const model = env.OLLAMA_MODEL?.trim().replace(/[:-]cloud$/, "");
   if (!model) throw new Error("Set OLLAMA_MODEL to an Ollama Cloud model.");
   const { port, today } = readConfig({ PORT: env.PORT, AS_OF: env.AS_OF, TIME_ZONE: env.TIME_ZONE });
+  const rateDbPath = resolve(env.PUBLIC_DEMO_RATE_DB?.trim() || "state/public-demo-rates.sqlite");
   return startPublicDemoServer({
     mode: "judge", port, today, ollama: { baseURL: gateway, model, timeoutMs: 15_000 },
+    decision: readDecisionConfig(env, "sprite"), agent: readAgentConfig(env, "sprite"),
   }, {
     origin, proxySecret: env.JUDGE_PROXY_SECRET, password: env.PUBLIC_DEMO_PASSWORD,
-    rateDbPath: env.PUBLIC_DEMO_RATE_DB?.trim(),
+    rateDbPath, visitorsPath: join(dirname(rateDbPath), "visitors"),
   });
 }
 
-/** Public, read-only judge demo. It never starts the owner inbox or Telegram. */
+/** The public walkthrough, and a copy of the app at /web for each visitor. It never opens the owner's inbox or Telegram. */
 export function startPublicDemoServer(config: Config | JudgeConfig, options: PublicDemoOptions = {}) {
   const isJudge = config.mode === "judge";
   const proxySecret = options.proxySecret;
@@ -147,18 +182,15 @@ export function startPublicDemoServer(config: Config | JudgeConfig, options: Pub
   const sample = { readRegister: async (): Promise<Register> => sampleRegister };
   const source = isJudge ? sample : options.source ?? (bundled ? sample : createRegisterSource(config));
   // Everyone at /web is Chris, whoever runs the server.
-  const providers = isJudge
-    ? { voice: createVoice(config.ollama, undefined, demoName), judge: undefined }
-    : assistantProviders({ ...config, ownerName: demoName });
-  const voice = options.voice ?? providers.voice;
-  const judge = options.judge ?? providers.judge;
-  const mode = isJudge ? "fixture" : (options.hosted ?? config.mode === "sprite") ? "hosted" : "local";
+  const people = { decision: config.decision, ollama: config.ollama, ownerName: demoName };
+  const hosted = isJudge || (options.hosted ?? config.mode === "sprite");
   const assetsDirectory = options.assetsDirectory ?? fileURLToPath(new URL("../../dist/public-demo", import.meta.url));
   const password = options.password?.trim() || "Hacksgiving";
-  const quota = chatQuota(isJudge ? resolve(options.rateDbPath || "state/public-demo-rates.sqlite") : options.rateDbPath);
+  const quota = chatQuota(options.rateDbPath);
   const chats = new Set<Promise<Response>>();
   let cached: { register: Register; expires: number } | undefined;
   let reading: Promise<Register> | undefined;
+  let temporary: string | undefined;
 
   async function readRegister(): Promise<Register> {
     if (cached && cached.expires > Date.now()) return cached.register;
@@ -170,79 +202,73 @@ export function startPublicDemoServer(config: Config | JudgeConfig, options: Pub
     return reading;
   }
 
-  function prompts(register: Register) {
-    const today = config.today();
-    const renewals = selectDueRenewalCheckIns(register.notices, {
-      personId: "visitor", sourceId: "web-demo", today, windowDays: renewalWindowDays,
-    }).map((item) => ({ key: browserKey(item.key), text: renewalPromptText(item) }));
-    const budget = register.budget ? budgetCheckIns(register.budget, today)
-      .map((prompt) => ({ ...prompt, key: browserKey(prompt.key) })) : [];
-    return { today, renewals, budget, categories: register.budget?.categories ?? [] };
+  function visitors(origin: string) {
+    return createVisitors({
+      directory: options.visitorsPath ?? (temporary ??= mkdtempSync(join(tmpdir(), "julius-web-demo-"))),
+      config, source: { readRegister }, providers: sharedProviders(people), demo: { home: `${origin}/`, hosted },
+    });
   }
 
-  function page(register: Register, state: Partial<WebDemoState> = {}, status = 200): Response {
-    const { today, renewals, budget, categories } = prompts(register);
-    return response(renderWebDemo(today, renewals, budget, categories, {
-      mode, chatAvailable: Boolean(voice && register.budget), ...state,
-    }), status, { "Content-Type": "text/html; charset=utf-8" });
-  }
-
-  function sessionToken(): string {
+  function signature(visitor: string): string {
     const key = proxySecret ? createHmac("sha256", proxySecret).update(password).digest() : password;
-    return createHmac("sha256", key).update(sessionLabel).digest("base64url");
+    return createHmac("sha256", key).update(`${sessionLabel}:${visitor}`).digest("base64url");
   }
 
-  function hasSession(request: Request): boolean {
-    const expected = Buffer.from(sessionToken());
-    for (const part of request.headers.get("cookie")?.split(";") ?? []) {
-      const [name, ...rest] = part.trim().split("=");
-      if (name !== "demo_session") continue;
-      const given = Buffer.from(rest.join("="));
-      if (given.length === expected.length && timingSafeEqual(given, expected)) return true;
-    }
-    return false;
+  /** The visitor this browser signed in as. */
+  function visitorOf(request: Request): string | undefined {
+    const [, visitor, given] = request.headers.get("cookie")?.match(sessionCookie) ?? [];
+    if (visitor && given && timingSafeEqual(Buffer.from(given), Buffer.from(signature(visitor)))) return visitor;
+  }
+
+  function html(body: string, status = 200, extra: Record<string, string> = {}): Response {
+    return response(body, status, { "Content-Type": htmlType, ...extra });
   }
 
   function gate(error?: string): Response {
-    return response(renderWebGate(error), error ? 401 : 200, { "Content-Type": "text/html; charset=utf-8" });
+    return html(renderWebGate(error), error ? 401 : 200);
   }
 
   function passwordMatches(given: string): boolean {
     return timingSafeEqual(digest(given), digest(password));
   }
 
-  function unavailable(): Response {
-    return response(renderWebDemo(config.today(), [], [], [], {
-      mode, chatAvailable: false, error: "The demo register is unavailable. Please try again in a moment.",
-    }), 503, { "Content-Type": "text/html; charset=utf-8" });
+  /** Hashed, so the database holds no address. */
+  function addressKey(request: Request, listener: { requestIP(request: Request): { address: string } | null }): string | undefined {
+    const ip = proxyDigest ? visitorAddress(request.headers.get(proxyAddressHeader)) : listener.requestIP(request)?.address ?? "unknown";
+    return ip && createHmac("sha256", proxySecret ?? sessionLabel).update(ip).digest("hex");
   }
 
-  async function ask(request: Request): Promise<Response> {
-    const form = new URLSearchParams(await request.text());
-    const question = form.get("question")?.trim() ?? "";
-    let register: Register;
-    try { register = await readRegister(); }
-    catch { return unavailable(); }
-    if (!question || question.length > 1000) {
-      return page(register, { question: question.slice(0, 1000), error: "Enter a question between 1 and 1,000 characters." }, 400);
-    }
-    if (!voice || !register.budget) {
-      return page(register, { question, error: "Live replies are not connected for this demo. You can still review the check-ins." }, 503);
-    }
-    const { renewals, budget } = prompts(register);
-    const facts = [chatFacts(register.budget, config.today(), []),
-      ...renewals.map(({ text }) => `Upcoming renewal: ${text}`),
-      ...budget.map(({ text }) => `Open check-in: ${text}`),
-    ].join("\n");
+  /** Why a question is turned away before any model sees it. */
+  function refusal(address: string): { error: string; retryMs: number } | undefined {
+    const limit = quota.admit(address, Date.now(), chats.size >= simultaneousChats);
+    if (!limit) return;
+    return {
+      retryMs: limit.retryMs,
+      error: limit.reason === "visitor" ? "This demo allows 20 questions an hour. Please try again later."
+        : limit.reason === "global" ? "The demo has reached its hourly question limit. Please try again later."
+          : "Julius is handling a few questions. Please try again in a minute.",
+    };
+  }
+
+  function appAsset(path: string): Response {
+    const [body, type] = path === "/chat-ui.js" ? [chatUiJs, scriptType]
+      : path === "/inbox-ui.js" ? [inboxUiJs, scriptType]
+      : path === "/icon.png" ? [new Uint8Array(brandAsset("icon")), "image/png"]
+      : path === "/favicon.png" ? [new Uint8Array(brandAsset("favicon")), "image/png"]
+      : (({ body, contentType }) => [body, contentType])(rigAsset(path.slice("/rig/".length) as RigAssetName));
+    return new Response(body, { headers: { ...headers, "Content-Type": type!, "Cache-Control": "public, max-age=300" } });
+  }
+
+  async function fromCopy(visitor: string, request: Request, path: string, refused?: string): Promise<Response> {
+    let reply: Response | undefined;
     try {
-      const answer = await voice.answer(question, facts);
-      if (answer && isGrounded(answer, facts) && (!judge || await judge.supports(facts, answer))) {
-        return page(register, { question, answer });
-      }
+      reply = await copies.request(visitor, request, path, refused);
     } catch {
-      // Provider errors can contain credentials or download URLs. Never echo them.
+      console.error("A visitor's copy did not answer.");
     }
-    return page(register, { question, error: "Julius could not answer that one from the register. Try a different question or review the check-ins below." }, 503);
+    if (!reply) return html(renderWebNotice("The demo is unavailable. Please try again in a moment."), 503);
+    for (const [name, value] of Object.entries(headers)) reply.headers.set(name, value);
+    return reply;
   }
 
   const server = Bun.serve({
@@ -271,66 +297,66 @@ export function startPublicDemoServer(config: Config | JudgeConfig, options: Pub
           headers: { ...headers, "Content-Type": asset[1]! },
         });
       }
-      if (url.pathname === "/web/login") {
-        if (request.method !== "POST") return response("Method not allowed.", 405, { Allow: "POST" });
+      const route = webRoute(url.pathname);
+      if (!route) return response("Not found.", 404);
+      const method = route.methods.find((allowed) => allowed === request.method);
+      if (!method) return response("Method not allowed.", 405, { Allow: route.methods.join(", ") });
+      if (route.asset) return appAsset(route.path);
+      if (method === "POST") {
         if (request.headers.get("Origin") !== origin) return response("Forbidden.", 403);
-        if (request.headers.get("Content-Type")?.split(";")[0] !== formType) {
-          return response("Use the password form in the web demo.", 415);
-        }
+        if (request.headers.get("Content-Type")?.split(";")[0] !== formType) return response("Use the form in the web demo.", 415);
+      }
+      const address = addressKey(request, listener);
+      if (route.path === "/login") {
         const given = new URLSearchParams(await request.text()).get("password") ?? "";
         if (!passwordMatches(given)) return gate("That password does not open the demo.");
-        const secure = origin.startsWith("https:") ? "; Secure" : "";
+        const visitor = randomUUID();
         return response("", 303, {
-          Location: "/web",
-          "Set-Cookie": `demo_session=${sessionToken()}; HttpOnly; SameSite=Lax; Path=/web; Max-Age=43200${secure}`,
+          Location: webBase,
+          "Set-Cookie": `demo_session=${visitor}.${signature(visitor)}; HttpOnly; SameSite=Lax; Path=${webBase}; `
+            + `Max-Age=${visitMs / 1000}${origin.startsWith("https:") ? "; Secure" : ""}`,
         });
       }
-      if (url.pathname === "/web" || url.pathname === "/web/") {
-        if (request.method !== "GET") return response("Method not allowed.", 405, { Allow: "GET" });
-        if (!hasSession(request)) return gate();
-        try { return page(await readRegister()); }
-        catch { return unavailable(); }
+      const visitor = visitorOf(request);
+      if (!visitor) return gate(method === "POST" ? "Enter the demo password first." : undefined);
+      const starts = route.path === "/reset" || !copies.has(visitor);
+      const asks = method === "POST" && route.path === "/chat";
+      if ((starts || asks) && !address) return response("Forbidden.", 403);
+      if (starts && !quota.admitCopy(address!, Date.now())) {
+        return html(renderWebNotice("This address has started a lot of demos. Please try again in an hour."), 429, { "Retry-After": "3600" });
       }
-      if (url.pathname === "/web/chat") {
-        if (request.method !== "POST") return response("Method not allowed.", 405, { Allow: "POST" });
-        if (request.headers.get("Origin") !== origin) return response("Forbidden.", 403);
-        if (!hasSession(request)) return gate("Enter the demo password before asking Julius.");
-        if (request.headers.get("Content-Type")?.split(";")[0] !== formType) {
-          return response("Use the question form in the web demo.", 415);
-        }
-        const ip = proxyDigest ? visitorAddress(request.headers.get(proxyAddressHeader)) : listener.requestIP(request)?.address;
-        if (proxyDigest && !ip) return response("Forbidden.", 403);
-        const visitor = createHmac("sha256", proxySecret ?? sessionLabel).update(ip ?? "unknown").digest("hex");
-        const limit = quota.admit(visitor, Date.now(), chats.size >= simultaneousChats);
-        if (limit) {
-          const state = limit.reason === "visitor"
-            ? { error: "This demo allows 20 questions an hour. Please try again later." }
-            : { error: limit.reason === "global"
-              ? "The demo has reached its hourly question limit. Please try again later."
-              : "Julius is handling a few questions. Please try again in a minute." };
-          const limited = cached ? page(cached.register, state, 429) : response(renderWebDemo(config.today(), [], [], [], {
-            mode, chatAvailable: false, ...state,
-          }), 429, { "Content-Type": "text/html; charset=utf-8" });
-          limited.headers.set("Retry-After", String(Math.max(1, Math.ceil(limit.retryMs / 1000))));
-          return limited;
-        }
-        listener.timeout(request, 120);
-        const chat = ask(request);
-        chats.add(chat);
-        try { return await chat; }
-        finally { chats.delete(chat); }
+      listener.timeout(request, asks ? 120 : 60);
+      if (route.path === "/reset") {
+        await copies.reset(visitor);
+        return response("", 303, { Location: webBase });
       }
-      return response("Not found.", 404);
+      const path = route.path + webQuery(url.search);
+      if (!asks) return fromCopy(visitor, request, path);
+      const refused = refusal(address!);
+      if (refused) {
+        const reply = await fromCopy(visitor, request, path, refused.error);
+        reply.headers.set("Retry-After", String(Math.max(1, Math.ceil(refused.retryMs / 1000))));
+        return reply;
+      }
+      const chat = fromCopy(visitor, request, path);
+      chats.add(chat);
+      try { return await chat; }
+      finally { chats.delete(chat); }
     },
     error() { return response("The demo could not load. Please try again.", 500); },
   });
 
+  const origin = fixedOrigin ?? `http://127.0.0.1:${server.port}`;
+  const copies = visitors(origin);
+
   return {
-    origin: fixedOrigin ?? `http://127.0.0.1:${server.port}`,
+    origin,
     port: server.port,
     async close() {
       await server.stop(true);
       await Promise.allSettled(chats);
+      await copies.close();
+      if (temporary) rmSync(temporary, { recursive: true, force: true });
       quota.close();
     },
   };
@@ -345,6 +371,7 @@ if (import.meta.main) {
       password: process.env.PUBLIC_DEMO_PASSWORD,
       proxySecret: process.env.JUDGE_PROXY_SECRET,
     });
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { void app.close().finally(() => process.exit(0)); });
     if (!isJudge) console.log(`Submission page ready at ${app.origin}`);
     console.log(`Try Julius at ${app.origin}/web\nPress Ctrl-C to stop.`);
   } catch (error) {

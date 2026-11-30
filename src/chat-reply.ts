@@ -8,7 +8,8 @@ export interface ChatReply {
   text: string;
 }
 
-type Place = "local" | "cloud" | "sprite";
+/** A visitor to the web demo can ask again, and cannot fix a provider. */
+type Place = "local" | "cloud" | "sprite" | "visitor";
 
 interface Action {
   label: string;
@@ -113,6 +114,15 @@ const notices: Record<string, (place: Place, detail: string) => Notice> = {
   }),
 };
 
+/** Problems that only the owner can fix. */
+const ownerProblems = new Set([
+  "no-model", "no-budget", "register", "unreachable", "key", "refused", "plan", "model", "busy", "provider", "empty",
+]);
+
+const visitorNotice: Notice = {
+  text: "I could not answer that one. Nothing you did is lost. Ask again in a minute.", actions: [inbox], retry: true,
+};
+
 /** Where a chat question is sent. */
 export function placeOf(ollama: OllamaConfig | undefined): Place {
   if (ollama?.baseURL === "https://ollama.com") return "cloud";
@@ -176,19 +186,21 @@ export function claimsSaved(answer: string): boolean {
  * answer, not hidden. isGroundedThread and the decision model's check are paused here, since both rejected correct answers.
  */
 export async function ownerReply({
-  voice, ollama, facts, registerFailed = false, sprite = false, history, question, open = 0,
+  voice, ollama, facts, registerFailed = false, sprite = false, visitor = false, history, question, open = 0,
 }: {
   voice?: Voice;
   ollama?: OllamaConfig;
   facts?: string;
   registerFailed?: boolean;
   sprite?: boolean;
+  /** The question came from a visitor to the hosted web demo. */
+  visitor?: boolean;
   history: ChatTurn[];
   question: string;
   /** Check-ins still waiting for an answer. */
   open?: number;
 }): Promise<ChatReply[]> {
-  const place = sprite ? "sprite" : placeOf(ollama);
+  const place = visitor ? "visitor" : sprite ? "sprite" : placeOf(ollama);
   if (registerFailed) return [problem("register", place)];
   if (!facts) return [problem("no-budget", place)];
   if (!voice) return [problem("no-model", place)];
@@ -218,7 +230,7 @@ function escapeAttr(text: string): string {
 /** A stored notice as HTML. `question` adds an Ask again button, which the chat script sends. */
 export function renderNotice(stored: string, question?: string): string {
   const [code = "", place = "local", ...detail] = stored.split(" ");
-  const notice = Object.hasOwn(notices, code)
+  const notice = place === "visitor" && ownerProblems.has(code) ? visitorNotice : Object.hasOwn(notices, code)
     ? notices[code]!(place as Place, detail.join(" "))
     : { text: "I could not answer that.", actions: [help("ollama-returned-an-error")], retry: true };
   const links = notice.actions.map(({ label, href }) => {

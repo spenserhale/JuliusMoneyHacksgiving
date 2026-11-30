@@ -350,7 +350,7 @@ export function localOllamaURL(env: Env): string {
 }
 
 /** Who picks categories is an explicit choice, so a stored key alone sends nothing. */
-function readDecisionConfig(env: Env, mode: Config["mode"]): DecisionConfig | undefined {
+export function readDecisionConfig(env: Env, mode: Config["mode"]): DecisionConfig | undefined {
   const choice = env.DECISION_PROVIDER?.trim() || "off";
   if (choice === "off") return;
   const provider = decisionProviders.find((name) => name === choice);
@@ -399,7 +399,7 @@ function readOllamaConfig(env: Env, mode: Config["mode"]): OllamaConfig | undefi
 }
 
 /** The agent plans with tools, so it gets its own model and more time than a spoken sentence. */
-function readAgentConfig(env: Env, mode: Config["mode"]): OllamaConfig | undefined {
+export function readAgentConfig(env: Env, mode: Config["mode"]): OllamaConfig | undefined {
   const model = env.AGENT_MODEL?.trim();
   if (!model) return;
   const place = mode === "sprite" ? "cloud" : env.OLLAMA_MODE?.trim() || "local";

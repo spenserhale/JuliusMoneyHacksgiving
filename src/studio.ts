@@ -1,3 +1,4 @@
+import { spokenDate } from "@julius-money/core";
 import { docsUrl, escapeHtml } from "./page";
 
 /** The Studio Stage shell: Julius on the left, the view menu under him, and one canvas. Every signed-in page uses it. */
@@ -34,6 +35,25 @@ export function studioHead(title: string): string {
 `;
 }
 
+/** A visitor's copy of the app in the web demo. */
+export interface StudioDemo {
+  /** The day the copy stands on. */
+  date: string;
+  /** The walkthrough this demo belongs to. */
+  home: string;
+  /** Served to the public, so nothing on the page is for the owner to fix. */
+  hosted: boolean;
+}
+
+function demoControls({ home }: StudioDemo): string {
+  return `<div class="demo-links">
+          <form method="post" action="/reset"><button class="btn-outline" type="submit">Reset demo</button></form>
+          <a href="${escapeHtml(home)}">Walkthrough</a>
+        </div>`;
+}
+
+const demoLabel = ({ date }: StudioDemo) => `Fictional demo · ${spokenDate(date)}, ${date.slice(0, 4)}`;
+
 interface RailOptions {
   active: StudioView;
   mood: string;
@@ -45,10 +65,11 @@ interface RailOptions {
   mobileAction?: string;
   /** What this view keeps under the menu: chats, or the parts of the inbox. */
   lower?: string;
+  demo?: StudioDemo;
 }
 
 /** Julius, the view menu, and whatever the current view keeps beside its canvas. */
-export function studioRail({ active, mood, moodLabel, pending = 0, catchUp = false, mobileAction = "", lower = "" }: RailOptions): string {
+export function studioRail({ active, mood, moodLabel, pending = 0, catchUp = false, mobileAction = "", lower = "", demo }: RailOptions): string {
   const views: { id: StudioView; href: string; label: string; icon: string; count?: number }[] = [
     { id: "inbox", href: "/", label: "Inbox", icon: inboxIconSvg, count: pending },
     { id: "chat", href: "/chat", label: "Chat", icon: chatIconSvg },
@@ -79,6 +100,10 @@ export function studioRail({ active, mood, moodLabel, pending = 0, catchUp = fal
         count ? `<b class="views-count" aria-label="${count} waiting">${count}</b>` : ""}</a>`).join("\n      ")}
     </nav>
     ${lower}
+    ${demo ? `<div class="rail-demo">
+      <p>${demoLabel(demo)}</p>
+      ${demoControls(demo)}
+    </div>` : ""}
     <div class="rail-foot">
       <button type="button" class="settings-trigger settings-trigger--dark" data-settings-toggle aria-expanded="false">${gearIconSvg}<span>Settings</span></button>
     </div>
@@ -93,6 +118,7 @@ interface SettingsOptions {
   push?: boolean;
   conversations?: string;
   help?: string;
+  demo?: StudioDemo;
 }
 
 export function pushControls(enableLabel = "Enable push alerts"): string {
@@ -106,7 +132,7 @@ export function pushControls(enableLabel = "Enable push alerts"): string {
           </div>`;
 }
 
-export function studioSettings({ connection, signedIn, push, conversations = "", help = "" }: SettingsOptions): string {
+export function studioSettings({ connection, signedIn, push, conversations = "", help = "", demo }: SettingsOptions): string {
   return `  <div class="settings-backdrop" data-settings-modal data-open="false" aria-hidden="true">
     <aside class="settings-panel" role="dialog" aria-modal="true" aria-label="Settings">
       <div class="settings-head">
@@ -114,6 +140,11 @@ export function studioSettings({ connection, signedIn, push, conversations = "",
         <button type="button" class="btn-outline" data-settings-close>Done</button>
       </div>
       <div class="settings-body">
+        ${demo ? `<section class="settings-section">
+          <p class="settings-label">${demoLabel(demo)}</p>
+          <p class="settings-value">This copy is yours. Resetting puts every charge and check-in back.</p>
+          ${demoControls(demo)}
+        </section>` : ""}
         ${connection ? `<section class="settings-section">
           <p class="settings-label">Models &amp; connection</p>
           <p class="settings-value" data-connection-info>${escapeHtml(connection)}</p>
@@ -325,6 +356,18 @@ export const studioStyles = `    :root {
       display: flex; align-items: center; justify-content: space-between; gap: .5rem;
     }
 
+    .demo-links { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem .85rem; font-size: .84rem; }
+    .demo-links form { margin: 0; }
+    .rail-demo {
+      flex: none; margin-top: auto; padding: .7rem .8rem; display: grid; gap: .5rem; border-radius: .75rem;
+      background: rgba(0, 0, 0, .18); color: rgba(244, 239, 227, .82); font-size: .84rem;
+    }
+    /* A short screen has no room for it under the menu. Settings has the same controls. */
+    @media (max-height: 48rem) { .rail-demo { display: none; } }
+    .rail-demo a, .rail-demo .btn-outline { color: rgba(244, 239, 227, .92); }
+    .rail-demo .btn-outline { border-color: rgba(244, 239, 227, .4); }
+    .rail-demo .btn-outline:hover { background: rgba(246, 242, 233, .12); border-color: rgba(244, 239, 227, .7); }
+
     /* Right Full-Measure Conversation Canvas */
     .canvas {
       display: flex; flex-direction: column; min-width: 0; min-height: 0;
@@ -429,7 +472,7 @@ export const studioStyles = `    :root {
       /* A list needs the room more than the portrait does. */
       [data-view] .arch { width: 92px; height: 92px; }
       [data-view] .arch julius-face { --julius-size: 82px !important; }
-      .rail-new-chat, .threads, .rail-foot, .canvas-head { display: none; }
+      .rail-new-chat, .threads, .rail-demo, .rail-foot, .canvas-head { display: none; }
     }
     @media (max-width: 23.5rem) {
       .views a { padding: .2rem .5rem; font-size: .8rem; }
@@ -449,6 +492,7 @@ export interface StudioOptions {
   pending?: number;
   connection?: string;
   ownerName?: string;
+  demo?: StudioDemo;
 }
 
 interface StudioPage {
@@ -466,7 +510,7 @@ interface StudioPage {
 
 /** A page of cards on the Studio canvas. The chat lays out its own canvas. */
 export function studioPage({ title, heading, view, mood, moodLabel, content, options, styles = "", lower, script }: StudioPage): string {
-  const { signedIn, pushEnabled, devReload, catchUp, pending, connection } = options;
+  const { signedIn, pushEnabled, devReload, catchUp, pending, connection, demo } = options;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -474,7 +518,7 @@ ${studioHead(title)}  <style>
 ${studioStyles}${deskStyles}${styles}  </style>
 </head>
 <body data-chat-root data-view="${view}" data-mood="${mood}" data-typing="false">
-${studioRail({ active: view, mood, moodLabel, pending, catchUp, lower })}  <main class="canvas">
+${studioRail({ active: view, mood, moodLabel, pending, catchUp, lower, demo })}  <main class="canvas">
     <header class="canvas-head">
       <h1>${escapeHtml(heading)}</h1>
       <div class="head-actions">
@@ -488,7 +532,7 @@ ${studioRail({ active: view, mood, moodLabel, pending, catchUp, lower })}  <main
       </div>
     </div>
   </main>
-${studioSettings({ connection, signedIn })}  <script type="module" src="/chat-ui.js"></script>
+${studioSettings({ connection, signedIn, demo })}  <script type="module" src="/chat-ui.js"></script>
   ${script ? `<script src="${script}" defer></script>` : ""}
   ${pushEnabled ? '<script src="/push-client.js" defer></script>' : ""}
   ${devReload ? '<script src="/dev-reload.js" defer></script>' : ""}
