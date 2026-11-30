@@ -11,6 +11,8 @@ interface CommonConfig {
   today: () => string;
   /** Local hour of the day. A pinned AS_OF date counts as noon. */
   hour: () => number;
+  /** AS_OF holds the date still, so nothing can wait for a later hour or day. */
+  pinned?: boolean;
   /** Absent on a Sprite without a YNAB connector. */
   catchUp?: CatchUpConfig;
   appPassword?: string;
@@ -38,6 +40,8 @@ export interface WebPushConfig {
 export interface YnabConnector {
   connectionId: string;
   planId: string;
+  /** Scheduled transactions to treat as renewals when there is no Box register. */
+  scheduleIds?: string[];
 }
 
 /** The plan catch-up reads. `writePlanId` is what lets it write, and it always equals `planId`. */
@@ -57,7 +61,9 @@ export type Config = CommonConfig & (
   | {
     mode: "sprite";
     origin: string;
-    box: { connectionId: string; fileId: string; budgetFileId?: string };
+    /** Absent when a YNAB plan or the demo household is the whole register. */
+    box?: { connectionId: string; fileId: string; budgetFileId?: string };
+    demoHousehold?: boolean;
     ynab?: YnabConnector;
     pinecone?: PineconeConnector;
     slack?: SlackConfig;
@@ -118,6 +124,7 @@ export function readConfig(env: Env): Config {
     statePath: resolve(env.STATE_DB ?? "state/inbox.sqlite"),
     today: () => asOf ?? calendar.format(new Date()),
     hour: () => asOf ? 12 : Number(clock.format(new Date())),
+    pinned: asOf !== undefined,
     appPassword,
     ownerName: readOwnerName(env) ?? (bundledDemo ? demoName : undefined),
     telegram: readTelegramConfig(env, mode),
@@ -148,6 +155,10 @@ export function readConfig(env: Env): Config {
     throw new Error("WAKE_TOKEN must contain at least 32 URL-safe characters.");
   }
   const ynab = ynabConnector(env);
+  const demoHousehold = readDemoHousehold(env);
+  if (demoHousehold && ynab) throw new Error("Set a YNAB connector or DEMO_HOUSEHOLD, not both.");
+  const namesBox = Boolean(env.BOX_CONNECTION_ID?.trim() || env.BOX_FILE_ID?.trim());
+  if (demoHousehold && namesBox) throw new Error("Set a Box register or DEMO_HOUSEHOLD, not both.");
   const slack = readSlackConfig(env);
   if (slack && common.telegram) throw new Error("Set Telegram or Slack delivery, not both.");
   return {
@@ -157,15 +168,27 @@ export function readConfig(env: Env): Config {
     wakeToken,
     slack,
     webPush: readWebPushConfig(env, origin),
-    box: {
-      connectionId: required(env, "BOX_CONNECTION_ID"),
-      fileId: required(env, "BOX_FILE_ID"),
-      ...optionalFileId(env, "BOX_BUDGET_FILE_ID"),
-    },
+    ...(demoHousehold || (ynab && !namesBox) ? {} : {
+      box: {
+        connectionId: required(env, "BOX_CONNECTION_ID"),
+        fileId: required(env, "BOX_FILE_ID"),
+        ...optionalFileId(env, "BOX_BUDGET_FILE_ID"),
+      },
+    }),
+    demoHousehold,
     ynab,
-    catchUp: ynab && { demo: false, ...ynab, ...writePlan(env, ynab.planId) },
+    catchUp: demoHousehold ? { demo: true } : ynab && {
+      demo: false, connectionId: ynab.connectionId, planId: ynab.planId, ...writePlan(env, ynab.planId),
+    },
     pinecone: pineconeConnector(env),
   };
+}
+
+/** A fictional budget that follows the real calendar, for a hosted demo with no accounts behind it. */
+function readDemoHousehold(env: Env): boolean {
+  const setting = env.DEMO_HOUSEHOLD?.trim().toLowerCase() || "off";
+  if (setting !== "on" && setting !== "off") throw new Error("DEMO_HOUSEHOLD must be on or off.");
+  return setting === "on";
 }
 
 function readAppPassword(env: Env): string | undefined {
@@ -265,7 +288,9 @@ function ynabConnector(env: Env): YnabConnector | undefined {
   }
   if (!planId || !planIdPattern.test(planId)) throw new Error("YNAB_PLAN_ID must be the plan UUID.");
   if (env.BOX_BUDGET_FILE_ID?.trim()) throw new Error("Set a Box budget file or a YNAB connector, not both.");
-  return { connectionId, planId };
+  const scheduleIds = (env.YNAB_SCHEDULE_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean);
+  if (scheduleIds.some((id) => !planIdPattern.test(id))) throw new Error("YNAB_SCHEDULE_IDS must be scheduled transaction UUIDs.");
+  return { connectionId, planId, ...(scheduleIds.length ? { scheduleIds } : {}) };
 }
 
 function readSlackConfig(env: Env): SlackConfig | undefined {

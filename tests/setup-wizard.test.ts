@@ -97,7 +97,8 @@ test("the setup page links to each key and keeps values in memory", () => {
   expect(script).toContain('byId("decision-local-choice").hidden = target === "sprite"');
   expect(html).not.toContain("localStorage");
   expect(html).not.toContain("sessionStorage");
-  expect(html).not.toContain("POST");
+  // The heartbeat prompt shows the Worker's own request. The page itself sends none.
+  expect(html.replace(/const heartbeatTemplate = .*/, "")).not.toContain("POST");
   expect(html).toContain('<julius-face id="julius" expression="skeptical" idle decorative>');
   expect(html).toContain("minmax(6.5rem, 30%)");
   expect(script).toContain("const FACE_IN = 90;");

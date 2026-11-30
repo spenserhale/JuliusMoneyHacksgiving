@@ -135,9 +135,26 @@ function renderSettled({ id, kind, text, status, action, rationale, category }: 
     ${category ? `<p class="reply-note"><strong>${asksCategory ? "Approved category" : "Suggested category"}</strong> · ${escapeHtml(category)}</p>` : ""}`);
 }
 
+interface Checked {
+  last?: { today: string; hour: number };
+  today: string;
+  pinned?: boolean;
+}
+
+/** When the schedule last woke Julius. Two quiet days mean the schedule is probably off. */
+function checkedLine({ last, today, pinned }: Checked): string {
+  if (pinned) return `<p class="muted">Demo date: ${today}. Remove AS_OF to follow the real calendar.</p>`;
+  if (!last) return '<p class="muted">No scheduled check yet. Julius looks when something wakes him.</p>';
+  const time = `${last.hour % 12 || 12} ${last.hour < 12 ? "a.m." : "p.m."}`;
+  const days = Math.round((Date.parse(today) - Date.parse(last.today)) / 86_400_000);
+  if (days >= 2) return `<p class="error" role="alert">Last check was ${last.today}. The schedule that wakes Julius may be off.</p>`;
+  return `<p class="muted">Last check: ${days > 0 ? "yesterday" : "today"} around ${time}</p>`;
+}
+
 export interface InboxOptions extends StudioOptions {
   /** Ranked categories by card ID. */
   notes?: ReadonlyMap<string, CardNote>;
+  checked?: Checked;
 }
 
 export function renderInbox(
@@ -189,6 +206,7 @@ export function renderInbox(
     content: `<header class="tally">
         ${options.ownerName ? `<p class="hello">Welcome, ${escapeHtml(options.ownerName)}.</p>` : ""}
         <p class="count">${tally}</p>
+        ${options.checked ? checkedLine(options.checked) : ""}
         ${parts.length > 1 ? `<nav class="jump" aria-label="Parts of the inbox">${parts.map(({ id, label, size }) => `<a class="chip" href="#${id}">${label} <b>${size}</b></a>`).join("")}</nav>` : ""}
       </header>
       ${parts.map(({ id, label, size, body }) => `<section id="${id}" class="lot" aria-label="${label}">
