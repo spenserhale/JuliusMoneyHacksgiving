@@ -1,0 +1,15 @@
+# Cloudflare's clock for one owner's Sprite. Sprites have no scheduler of their own.
+# It serves no web address. `bun run heartbeat:setup --sprite NAME` deploys it under a name for that Sprite.
+name = "julius-heartbeat"
+main = "src/heartbeat-worker.ts"
+compatibility_date = "2026-01-15"
+workers_dev = false
+preview_urls = false
+
+[triggers]
+# Hourly. Cron runs on UTC, and these hours cover 8 a.m. to 10 p.m. Pacific all year.
+# Julius keeps quiet hours himself in TIME_ZONE, so for another zone change only these hours.
+crons = ["7 15-23,0-6 * * *"]
+
+[observability]
+enabled = true

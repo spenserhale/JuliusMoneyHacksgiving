@@ -322,6 +322,13 @@ export class Inbox implements RenewalMessenger<InboxReply> {
     if (budget) return { id, kind: budget.kind, text: budget.text, open: budget.status === "open" };
   }
 
+  /** Unanswered renewals with the key their register occurrence is known by. */
+  openRenewals(personId: string): { id: string; key: string }[] {
+    return this.db.query<{ id: string; key: string }, [string]>(
+      "SELECT id, check_in_key AS key FROM inbox WHERE person_id = ? AND kept_at IS NULL",
+    ).all(personId);
+  }
+
   openCards(personId: string): Card[] {
     const ids = [
       ...this.list(personId).filter(({ keptAt }) => keptAt === null),

@@ -67,7 +67,8 @@ export function runDoctor(config: Config, fetch?: Fetch): Promise<Check[]> {
   return Promise.all([
     check("register", async () => {
       const { notices, budget } = await createRegisterSource(config).readRegister();
-      return `${config.mode === "sprite" ? "Box" : "Local"} register: ${notices.length} renewals, ${budget?.transactions.length ?? 0} transactions.`;
+      const kind = config.mode === "local" ? "Local" : config.demoHousehold ? "Demo" : config.box ? "Box" : "YNAB";
+      return `${kind} register: ${notices.length} renewals, ${budget?.transactions.length ?? 0} transactions.`;
     }),
     check("telegram", telegram && (async () => {
       const { username } = await createTelegram(telegram.baseURL, fetch).getMe();

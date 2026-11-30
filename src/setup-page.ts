@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { heartbeatPrompt, heartbeatSpriteToken } from "./heartbeat-prompt";
 import { handoffCommand, type Handoff } from "./setup-handoff";
 
 const optionalKeys = ["telegramToken", "decisionModel", "typesafeKey", "ollamaModel", "ollamaKey", "sprite", "boxFileId"] as const satisfies readonly (keyof Handoff)[];
@@ -132,8 +133,8 @@ function page(): string {
       <div class="masthead">
         <p class="brand">Julius Money</p>
         <h1>Set up Julius</h1>
-        <p>Answer here. The last step copies one command for a second terminal. Leave this page and the answers are gone.</p>
-        <p id="progress" aria-live="polite">Step 1 of 5</p>
+        <p>Answer here. One step copies a command for a second terminal. Leave this page and the answers are gone.</p>
+        <p id="progress" aria-live="polite">Step 1 of 6</p>
       </div>
       <julius-face id="julius" expression="skeptical" idle decorative></julius-face>
     </header>
@@ -244,6 +245,18 @@ function page(): string {
       </label>
       -->
     </section>
+    <section data-step="heartbeat" hidden>
+      <h2>Give Julius a heartbeat</h2>
+      <p><strong>Optional, and highly recommended.</strong> A Sprite sleeps until something calls it, so on his own Julius waits for you to open him. With a heartbeat he speaks up first: the day before a renewal you have not answered, before the weekend, at the end of the month.</p>
+      <p>It is a small Cloudflare Worker, and a free account is enough. Run the command from the last step first. Then paste this prompt into Claude, ChatGPT, or a coding agent. An agent opened in this folder can do the work. A chat walks you through it.</p>
+      <label for="heartbeatPrompt">Prompt to paste</label>
+      <textarea id="heartbeatPrompt" readonly rows="10" spellcheck="false"></textarea>
+      <button type="button" id="copyHeartbeat">Copy the prompt</button>
+      <p id="heartbeat-status" role="status"></p>
+      <p><a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Open Claude</a> · <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">Open ChatGPT</a></p>
+      <p>The prompt holds no keys. It tells the assistant never to ask for one.</p>
+      <p>Not now? Close this page. Julius works without it, and the prompt is here the next time you run setup.</p>
+    </section>
     <div class="nav">
       <button type="button" id="back" disabled>Back</button>
       <span id="next-wrap"><button type="button" id="next">Next</button></span>
@@ -331,7 +344,7 @@ function current() {
 
 function steps() {
   // The telegram step stays in the page source, commented out, until that setup is ready.
-  if (target === "sprite") return ["where", "categories", "voice", "sprite", "copy"];
+  if (target === "sprite") return ["where", "categories", "voice", "sprite", "copy", "heartbeat"];
   return ["where", "categories", "voice", "copy"];
 }
 
@@ -405,7 +418,8 @@ function paint(moved) {
   byId("progress").textContent = "Step " + (step + 1) + " of " + order.length;
   byId("back").disabled = step === 0;
   const next = byId("next");
-  next.hidden = order[step] === "copy";
+  next.hidden = step === order.length - 1;
+  next.textContent = order[step] === "copy" ? "Next: a heartbeat (optional)" : "Next";
   next.disabled = order[step] === "sprite" && !publicUrl;
   if (target === "sprite" && decision === "ollama-local") decision = "off";
   byId("decision-local-choice").hidden = target === "sprite";
@@ -443,6 +457,7 @@ function paint(moved) {
   const area = byId("command");
   if (document.activeElement !== area) area.value = command(current());
   byId("summary").textContent = plainSummary();
+  byId("heartbeatPrompt").value = heartbeatText();
   if (!moved) return;
   const heading = document.querySelector("[data-step]:not([hidden]) h2");
   if (!heading) return;
@@ -523,6 +538,29 @@ async function loadContext() {
   }
   if (!choseDecision && target !== "sprite" && context.decisionModels[0]) decision = "ollama-local";
   if (!choseVoice) ollama = context.voiceModels[0] ? "local" : "off";
+}
+
+const heartbeatTemplate = ${JSON.stringify(heartbeatPrompt()).replaceAll("<", "\\u003c")};
+
+/** The prompt with this Sprite's name. It never carries a key. */
+function heartbeatText() {
+  const name = /^[a-z0-9-]{1,63}$/.test(sprite) ? sprite : "julius-demo";
+  return heartbeatTemplate.split(${JSON.stringify(heartbeatSpriteToken)}).join(name);
+}
+
+async function copyHeartbeat() {
+  const area = byId("heartbeatPrompt");
+  area.focus();
+  area.select();
+  const status = byId("heartbeat-status");
+  status.textContent = "The prompt is selected. Copy it by hand.";
+  if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+  try {
+    await navigator.clipboard.writeText(heartbeatText());
+    status.textContent = "Copied. Paste it into Claude, ChatGPT, or your coding agent.";
+  } catch {
+    return;
+  }
 }
 
 async function copyCommand() {
@@ -635,6 +673,7 @@ function start() {
     paint(true);
   });
   byId("copy").addEventListener("click", function () { copyCommand(); });
+  byId("copyHeartbeat").addEventListener("click", function () { copyHeartbeat(); });
   paint(false);
   loadContext().then(function () { paint(false); });
 }

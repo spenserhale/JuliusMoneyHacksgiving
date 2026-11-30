@@ -187,6 +187,20 @@ export class ChatLog {
     }).immediate();
   }
 
+  /** Julius spoke first. Each browser that opens the alert gets the message as a chat it can answer, once. */
+  openOutreach(sessionId: string, outreachId: string, text: string): string {
+    const key = `outreach:${outreachId}:${sessionId}`;
+    return this.db.transaction(() => {
+      const existing = this.threadByKey(key);
+      if (existing) return existing;
+      const id = randomUUID();
+      this.db.query("INSERT INTO chat_thread (id, channel, title, owner_session) VALUES (?, 'web', ?, ?)")
+        .run(id, clip(text, "Julius"), sessionId);
+      this.insertMessage(id, "assistant", text, key);
+      return id;
+    }).immediate();
+  }
+
   /** Julius sent a Telegram message. Continues `threadId` when this is his reply in that exchange. */
   rememberTelegram(text: string, messageId: number, threadId?: string): string {
     const key = `tg:${messageId}`;

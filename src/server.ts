@@ -25,6 +25,7 @@ import {
 import { createReachout, type Reachout } from "./reachout";
 import { renewalPromptText, renewalWindowDays } from "./renewal-copy";
 import { createPineconeIndex } from "./pinecone";
+import { isAwake, momentsDue, OutreachLog, type Clock, type MomentKind } from "./outreach";
 import { annotatePurchases } from "./similar";
 import { pollUpdates, type TelegramUpdate } from "./telegram";
 
@@ -39,8 +40,11 @@ const responseHeaders = {
 
 interface WakeResult {
   created: number;
-  reachout?: "failed" | "sent" | "simulated";
+  /** "held" waits for a better hour. The batch is saved. */
+  reachout?: "failed" | "held" | "sent" | "simulated";
   reachoutExhausted?: number;
+  /** Why Julius spoke first on this wake, when it was not a new check-in. */
+  outreach?: MomentKind | "catch-up";
 }
 
 function textResponse(body: string, status: number, headers?: Record<string, string>): Response {
@@ -89,6 +93,7 @@ export function startServer(
     ? new CatchUp(config.statePath, createCatchUpSource(config.catchUp, config.statePath), config.today)
     : undefined;
   const demoData = config.catchUp && createDemoData(config.catchUp, config.statePath, config.today);
+  const outreach = new OutreachLog(config.statePath);
   const devReload = config.mode === "local" && Boolean(options?.devReload);
   const bootId = randomUUID();
   const devClients = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -116,24 +121,50 @@ export function startServer(
     : `http://127.0.0.1:${port}`;
   const pageOptions = { signedIn: Boolean(auth), pushEnabled: Boolean(push), devReload, catchUp: Boolean(catchUp) };
 
+  const inboxOptions = () => {
+    const last = outreach.lastBeat();
+    return { ...pageOptions, ...(last || config.mode === "sprite" ? { checked: { last, today: config.today(), pinned: config.pinned } } : {}) };
+  };
+
   /** Once catch-up has started on the same plan, it asks about categories and the inbox does not. */
   function flagged(prompts: ReturnType<typeof budgetCheckIns>) {
     if (config.mode !== "sprite" || !config.ynab || catchUp?.started === undefined) return prompts;
     return prompts.filter(({ kind }) => kind !== "uncategorized" && kind !== "stale");
   }
 
-  async function pingForCatchUp(quietHours = true): Promise<boolean> {
-    const hour = config.hour();
-    if (!catchUp || !push || push.count() === 0 || (quietHours && (hour < 8 || hour >= 22))) return false;
+  /** Without a clock the owner asked for the alert, so any hour will do. */
+  async function pingForCatchUp(clock?: Clock): Promise<boolean> {
+    if (!catchUp || !push || push.count() === 0 || (clock && !isAwake(clock))) return false;
     try {
       const claim = await catchUp.claimPing();
       if (!claim) return false;
-      if (await pingCatchUp(push, inbox.openCards(personId).length, pushFetch)) return true;
+      if (await pingCatchUp(push, inbox.openCards(personId).length, pushFetch)) {
+        if (clock) outreach.record("catch-up", clock);
+        return true;
+      }
       catchUp.releasePing(claim);
     } catch {
       console.error("Catch-up ping failed. The question is still open.");
     }
     return false;
+  }
+
+  /** Says the most urgent thing Julius has reason to say first, if this is a decent time for it. */
+  async function speakFirst({ notices, budget }: Register, clock: Clock): Promise<MomentKind | undefined> {
+    if (!push || push.count() === 0) return;
+    const keys = new Map(inbox.openRenewals(personId).map(({ id, key }) => [id, key]));
+    const open = inbox.openCards(personId).map(({ id, text }) => ({ id, text, key: keys.get(id) }));
+    for (const moment of momentsDue(clock, { notices, budget, open, personId, sourceId: source.sourceId }, outreach)) {
+      const id = outreach.claim(moment, clock);
+      if (!id) continue;
+      const { delivered } = await push.sendAll({
+        title: "Julius Money", body: moment.line, url: moment.url ?? `/chat?from=${id}`, tag: "julius-check-in",
+      }, pushFetch);
+      if (delivered) return moment.kind;
+      outreach.release(id);
+      console.error("Outreach failed. Julius will try again on the next wake.");
+      return;
+    }
   }
 
   // Process snapshots in read order, even if scheduler requests overlap.
@@ -155,24 +186,39 @@ export function startServer(
       const outboxDestination = destination === "web-push" && (!push || push.count() === 0)
         ? undefined
         : reachout ? destination : undefined;
-      return inbox.publish((keptKeys) =>
+      const published = inbox.publish((keptKeys) =>
         selectDueRenewalCheckIns(notices, { personId, sourceId: source.sourceId, today, windowDays: renewalWindowDays, keptKeys })
           .map((item) => ({ key: item.key, personId, text: renewalPromptText(item) })), personId, {
         sourceId: source.sourceId,
         month,
         prompts: budget && month ? await annotatePurchases(budget, flagged(budgetCheckIns(budget, today)), pinecone) : [],
       }, outboxDestination);
+      return { ...published, register };
     });
     wakeTail = wake.then(() => {}, () => {});
     return wake;
   }
 
-  async function wakeOnce(origin: string): Promise<WakeResult | undefined> {
+  /** With a clock, this is the schedule's wake, and phone alerts wait for a decent hour. */
+  async function wakeOnce(origin: string, clock?: Clock): Promise<WakeResult | undefined> {
+    // Read before anything is sent, so one wake's alerts do not hold each other back.
+    const open = !clock || outreach.isOpen(clock);
     const result = await checkRegister();
     if (!result) return;
 
-    const { created, dueRenewalKeys, pendingReachouts } = result;
+    const { register, ...published } = result;
+    const delivery = await deliver(published, origin, clock, open);
+    if (!clock || delivery.reachout === "failed") return delivery;
+    const spoke = delivery.reachout === "sent" && destination === "web-push" ? undefined : await speakFirst(register, clock);
+    if (spoke) return { ...delivery, outreach: spoke };
+    return open && await pingForCatchUp(clock) ? { ...delivery, outreach: "catch-up" } : delivery;
+  }
+
+  async function deliver(
+    { created, dueRenewalKeys, pendingReachouts }: ReturnType<Inbox["publish"]>, origin: string, clock: Clock | undefined, open: boolean,
+  ): Promise<WakeResult> {
     if (!reachout || !destination) return { created };
+    if (destination === "web-push" && clock) return deliverPush(created, dueRenewalKeys, pendingReachouts, origin, clock, open);
 
     let delivery: "sent" | "simulated" | undefined;
     let failed = false;
@@ -198,9 +244,39 @@ export function startServer(
     };
   }
 
+  /** Phone alerts: saved batches go out together as one line. */
+  async function deliverPush(
+    created: number, dueRenewalKeys: string[], pending: string[], origin: string, clock: Clock, open: boolean,
+  ): Promise<WakeResult> {
+    if (!open) return pending.length ? { created, reachout: "held" } : { created };
+    const claims = pending.flatMap((id) => {
+      const claim = inbox.claimReachout(id, personId, dueRenewalKeys);
+      return claim ? [{ id, ...claim }] : [];
+    });
+    const cards = [...new Set(claims.flatMap((claim) => claim.cards))];
+    let delivered = false;
+    if (cards.length) {
+      try {
+        await reachout!(cards.length, origin, cards);
+        delivered = true;
+        outreach.record("check-ins", clock, cards);
+      } catch {
+        console.error("Check-in reachout failed. Check-ins are saved in the inbox.");
+      }
+    }
+    for (const { id, attempt } of claims) inbox.settleReachout(id, attempt, delivered);
+    const reachoutExhausted = inbox.exhaustedReachouts(destination!);
+    return {
+      created,
+      ...(cards.length ? { reachout: delivered ? "sent" as const : "failed" as const } : {}),
+      ...(reachoutExhausted ? { reachoutExhausted } : {}),
+    };
+  }
+
   async function runWake(origin: string): Promise<Response> {
-    const result = await wakeOnce(origin);
-    await pingForCatchUp();
+    const clock = { today: config.today(), hour: config.hour(), pinned: config.pinned };
+    outreach.beat(clock);
+    const result = await wakeOnce(origin, clock);
     return result
       ? Response.json(result, { headers: responseHeaders })
       : textResponse("Renewal source unavailable. Try again.", 503);
@@ -531,7 +607,7 @@ export function startServer(
         }
 
         if (url.pathname === "/demo-data" && catchUp && demoData) {
-          const context = { demo: demoData, catchUp, ping: () => pingForCatchUp(false) };
+          const context = { demo: demoData, catchUp, ping: () => pingForCatchUp() };
           // Filling a plan is several YNAB requests in a row.
           listener.timeout(request, 120);
           if (request.method === "POST") {
@@ -570,7 +646,7 @@ export function startServer(
 
         if (url.pathname === "/") {
           if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
-          return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), undefined, pageOptions), 200, {
+          return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), undefined, inboxOptions()), 200, {
             "Content-Type": "text/html; charset=utf-8",
           });
         }
@@ -587,6 +663,14 @@ export function startServer(
         }
 
         if (url.pathname === "/chat") {
+          const said = request.method === "GET" ? outreach.get(url.searchParams.get("from") ?? "") : undefined;
+          if (said?.message) {
+            const session = browserSession(request);
+            return textResponse("", 303, {
+              Location: `/chat?thread=${chat.openOutreach(session, said.id, said.message)}#end`,
+              "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
+            });
+          }
           if (request.method === "GET") return chatPage(browserSession(request), origin, 200, undefined, undefined, request.url);
           if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
           listener.timeout(request, 120);
@@ -599,7 +683,7 @@ export function startServer(
           if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
           const decision = await readBudgetReply(request);
           if (!decision) {
-            return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), budgetReply[1], pageOptions), 400, {
+            return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), budgetReply[1], inboxOptions()), 400, {
               "Content-Type": "text/html; charset=utf-8",
             });
           }
@@ -633,6 +717,7 @@ export function startServer(
     push?.close();
     catchUp?.close();
     demoData?.close?.();
+    outreach.close();
     chat.close();
     inbox.close();
     throw error;
@@ -658,6 +743,7 @@ export function startServer(
       push?.close();
       catchUp?.close();
       demoData?.close?.();
+      outreach.close();
       chat.close();
       inbox.close();
     },

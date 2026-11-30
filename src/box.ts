@@ -2,18 +2,23 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createBudgetFileSource, type BudgetSource, type RenewalSource } from "@julius-money/adapters";
-import { createYnabBudgetSource } from "@julius-money/ynab";
+import { createYnabBudgetSource, createYnabRenewalSource } from "@julius-money/ynab";
 import type { Config } from "./config";
+import { demoRegister } from "./demo-household";
 import { parseRegister, type Register } from "./register";
 
 export type { Register } from "./register";
 
 export function createRegisterSource(config: Config): RegisterSource {
   const fetchFile = (url: string, init: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
+  if (config.mode === "sprite" && config.demoHousehold) {
+    return withRenewals("demo-household", async () => demoRegister(config.today()));
+  }
+  const budget = budgetSource(config, fetchFile);
+  if (config.mode === "sprite" && !config.box) return planSource(config, budget, fetchFile);
   const register = config.mode === "local"
     ? createFixtureSource({ path: config.registerPath })
-    : createBoxSource({ connectionId: config.box.connectionId, fileId: config.box.fileId, fetch: fetchFile });
-  const budget = budgetSource(config, fetchFile);
+    : createBoxSource({ connectionId: config.box!.connectionId, fileId: config.box!.fileId, fetch: fetchFile });
   if (!budget) return register;
   // Categories live in the budget file. The register keeps renewals only.
   return withRenewals(register.sourceId, async () => {
@@ -22,19 +27,31 @@ export function createRegisterSource(config: Config): RegisterSource {
   });
 }
 
+/** A YNAB plan as the whole register: its scheduled renewals and its month. */
+function planSource(
+  { ynab, today }: Extract<Config, { mode: "sprite" }>, budget: BudgetSource | undefined, fetchFile: FetchFile,
+): RegisterSource {
+  if (!ynab || !budget) throw new Error("Set a Box register or a YNAB connector.");
+  const renewals = createYnabRenewalSource({
+    connectionId: ynab.connectionId, planId: ynab.planId, subscriptionScheduleIds: ynab.scheduleIds ?? [],
+    fetch: (url, init) => fetchFile(url, init),
+  });
+  return withRenewals(budget.sourceId, async () => ({
+    notices: await renewals.readUpcoming(),
+    budget: await budget.readBudget(today().slice(0, 7)),
+  }));
+}
+
 function budgetSource(config: Config, fetchFile: FetchFile): BudgetSource | undefined {
   if (config.mode === "local") {
     return config.budgetPath ? createBudgetFixtureSource({ path: config.budgetPath }) : undefined;
   }
   if (config.ynab) {
-    return createYnabBudgetSource({
-      ...config.ynab,
-      fetch: (url, init) => fetchFile(url, init),
-    });
+    const { connectionId, planId } = config.ynab;
+    return createYnabBudgetSource({ connectionId, planId, fetch: (url, init) => fetchFile(url, init) });
   }
-  const { budgetFileId } = config.box;
-  return budgetFileId
-    ? createBoxBudgetSource({ connectionId: config.box.connectionId, fileId: budgetFileId, fetch: fetchFile })
+  return config.box?.budgetFileId
+    ? createBoxBudgetSource({ connectionId: config.box.connectionId, fileId: config.box.budgetFileId, fetch: fetchFile })
     : undefined;
 }
 

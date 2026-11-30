@@ -1,9 +1,12 @@
-import { budgetCheckIns } from "@julius-money/core";
+import { budgetCheckIns, selectDueRenewalCheckIns } from "@julius-money/core";
 import { runJuliusChat } from "@julius-money/operator";
 import { createRegisterSource } from "./box";
 import { readConfig } from "./config";
 import { runDoctor } from "./doctor";
+import { previewOutreach } from "./outreach";
 import { generateVapidKeys } from "./push";
+import { nudge } from "./reachout";
+import { renewalPromptText, renewalWindowDays } from "./renewal-copy";
 import { createTelegram } from "./telegram";
 
 async function main(args: string[]): Promise<number> {
@@ -11,10 +14,11 @@ async function main(args: string[]): Promise<number> {
   if (command === "doctor") return doctor(args.slice(1));
   if (command === "vapid" && args.length === 1) return printVapidKeys();
   if (command === "telegram-webhook" && args.length === 1) return registerWebhook();
+  if (command === "rhythm" && args.length <= 2) return previewRhythm(args[1] ?? "14");
   const snapshotCommand = command === "snapshot" && args.length === 1;
   const chatProvider = command === "chat" && args.length === 2 && (provider === "claude" || provider === "codex")
     ? provider : undefined;
-  if (!snapshotCommand && !chatProvider) throw new Error("Usage: bun run snapshot, bun run chat claude|codex, bun run vapid, or bun run doctor [--json]");
+  if (!snapshotCommand && !chatProvider) throw new Error("Usage: bun run snapshot, bun run chat claude|codex, bun run rhythm [days], bun run vapid, or bun run doctor [--json]");
 
   const config = readConfig(process.env);
   const { budget, notices } = await createRegisterSource(config).readRegister();
@@ -31,6 +35,30 @@ async function main(args: string[]): Promise<number> {
     categories: budget.categories.length,
     checkIns: budgetCheckIns(budget, asOf).map(({ kind, text }) => ({ kind, text })),
   }, null, 2));
+  return 0;
+}
+
+/** Prints when Julius would speak first. Reads the register and sends nothing. */
+async function previewRhythm(daysText: string): Promise<number> {
+  const days = Number(daysText);
+  if (!Number.isInteger(days) || days < 1 || days > 366) throw new Error("Usage: bun run rhythm [days from 1 to 366]");
+  const config = readConfig(process.env);
+  const source = createRegisterSource(config);
+  const { budget, notices } = await source.readRegister();
+  const today = config.today();
+  const personId = "owner";
+  const openOn = (day: string) => [
+    ...selectDueRenewalCheckIns(notices, { personId, sourceId: source.sourceId, today: day, windowDays: renewalWindowDays })
+      .map((item) => ({ id: item.key, key: item.key, text: renewalPromptText(item) })),
+    ...(budget ? budgetCheckIns(budget, day).map(({ key, text }) => ({ id: key, text })) : []),
+  ];
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
+  for (const { today: day, hour, kind, line } of previewOutreach({
+    notices, budget, openOn, personId, sourceId: source.sourceId, announce: (count) => `${nudge(count)}.`,
+  }, today, days)) {
+    console.log(`${weekday.format(new Date(`${day}T00:00:00Z`))} ${day} ${String(hour).padStart(2, "0")}:00  ${kind.padEnd(11)}  ${line}`);
+  }
+  console.log("Assumes nobody answers and nothing new is bought. Daily catch-up questions are not shown.");
   return 0;
 }
 

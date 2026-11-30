@@ -41,11 +41,30 @@ function renderBudgetCard(entry: BudgetEntry, replyError: boolean): string {
   </li>`;
 }
 
+interface Checked {
+  last?: { today: string; hour: number };
+  today: string;
+  pinned?: boolean;
+}
+
+/** When the schedule last woke Julius. Two quiet days mean the schedule is probably off. */
+function checkedLine({ last, today, pinned }: Checked): string {
+  if (pinned) return `<p class="muted">Demo date: ${today}. Remove AS_OF to follow the real calendar.</p>`;
+  if (!last) return '<p class="muted">No scheduled check yet. Julius looks when something wakes him.</p>';
+  const time = `${last.hour % 12 || 12} ${last.hour < 12 ? "a.m." : "p.m."}`;
+  const days = Math.round((Date.parse(today) - Date.parse(last.today)) / 86_400_000);
+  if (days >= 2) return `<p class="error" role="alert">Last check was ${last.today}. The schedule that wakes Julius may be off.</p>`;
+  return `<p class="muted">Last check: ${days > 0 ? "yesterday" : "today"} around ${time}</p>`;
+}
+
 export function renderInbox(
   entries: InboxEntry[],
   budget: BudgetEntry[],
   replyErrorId?: string,
-  options?: { signedIn?: boolean; pushEnabled?: boolean; devReload?: boolean; catchUp?: boolean },
+  options?: {
+    signedIn?: boolean; pushEnabled?: boolean; devReload?: boolean; catchUp?: boolean;
+    checked?: Checked;
+  },
 ): string {
   const pending = entries.filter(({ keptAt }) => keptAt === null).length
     + budget.filter(({ status }) => status === "open").length;
@@ -73,6 +92,7 @@ ${inboxStyles}  </style>
       <p class="brand">Julius Money</p>
       <h1>Check-in inbox</h1>
       <p class="muted">${pending === 1 ? "1 check-in needs your answer" : `${pending} check-ins need your answer`}. None of this gets cheaper sitting here.</p>
+      ${options?.checked ? checkedLine(options.checked) : ""}
       <nav>${options?.catchUp ? '<a href="/catch-up">Catch up on YNAB</a>' : ""}
         <a href="/chat">Chat</a>
         <a href="${docsUrl}" target="_blank" rel="noreferrer">Docs</a>

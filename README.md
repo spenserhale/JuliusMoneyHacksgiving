@@ -47,7 +47,7 @@ On the judge Sprite, create `/home/sprite/.config/julius-judge/service.env` with
 
 ```dotenv
 APP_MODE=judge
-PORT=8080
+PORT=8081
 PUBLIC_DEMO_ORIGIN=https://hacksgiving.julius.money
 PUBLIC_DEMO_RATE_DB=/home/sprite/.config/julius-judge/limits.sqlite
 PUBLIC_DEMO_PASSWORD=<judge-password>
@@ -57,14 +57,16 @@ OLLAMA_MODEL=gemma4:31b
 AS_OF=2026-11-25
 ```
 
-Install dependencies and register the HTTP service from inside the dedicated Sprite.
+Install dependencies and register the judge service from inside the dedicated Sprite. It shares the Sprite with the full app, so it listens on 8081 and `julius-front` holds the address. Set `PORT=8081` in `service.env`, and copy the app to `/home/sprite/julius` with its own `.env.sprite` using `PORT=8082` and `DEMO_HOUSEHOLD=on`. [How the two share it](docs/specs/hosted-sprites.md)
 
 ```sh
-cd /home/sprite/julius-hacksgiving
-bun install --frozen-lockfile
-sprite-env services create julius-judge \
-  --cmd "$(command -v bun)" --args "--env-file=/home/sprite/.config/julius-judge/service.env,src/public-demo/server.ts" \
-  --dir "$PWD" --http-port 8080
+cd /home/sprite/julius-hacksgiving && bun install --frozen-lockfile
+sprite-env services create julius-judge --cmd "$(command -v bun)" \
+  --args "--env-file=/home/sprite/.config/julius-judge/service.env,src/public-demo/server.ts" --dir "$PWD"
+cd /home/sprite/julius && bun install --frozen-lockfile
+sprite-env services create julius-app --cmd "$(command -v bun)" --args "--env-file=.env.sprite,src/server.ts" --dir "$PWD"
+sprite-env services create julius-front --cmd "$(command -v bun)" --args "--no-env-file,src/front.ts" \
+  --dir "$PWD" --needs julius-judge,julius-app --http-port 8080
 ```
 
 After the service starts, set the dedicated Sprite's URL authentication to **Public** so the Worker can reach the app's secret check. Keep the owner Sprite's private URL. [Fly.io URL authentication](https://docs.fly.io/sprites/concepts/networking#url-authentication)
@@ -307,20 +309,40 @@ TIME_ZONE=America/Los_Angeles
 
 * **App Login:** Setting `APP_PASSWORD` (at least 12 characters) puts `/`, `/chat`, `/keep/*`, `/budget/*`, and `/push/*` behind `/login` with an `HttpOnly` signed session cookie (`julius_session`). Changing `APP_PASSWORD` invalidates existing sessions.
 * **PWA Web Push:** Setting `WEB_PUSH_ENABLED=true` auto-generates and stores VAPID keys in SQLite (or run `bun run vapid` to pin `WEB_PUSH_PUBLIC_KEY` and `WEB_PUSH_PRIVATE_KEY` in `.env.sprite`). Open the app, sign in, and tap **Enable push alerts** (on iPhone/iPad, use Safari's **Share → Add to Home Screen** first and open Julius from your Home Screen).
-* **Proactive wakes:** Schedule a periodic `POST "$SPRITE_ORIGIN/wake"` with `-H "X-Wake-Token: $WAKE_TOKEN"`. When new check-ins arrive, Julius sends an encrypted Web Push notification that opens straight to `/chat`.
+* **Reaching out first:** Deploy the heartbeat below. Julius sends an encrypted Web Push alert when he has a reason to speak, and it opens the place to answer.
 
-### Schedule the wake from outside the Sprite
+### Give Julius a heartbeat
 
-Run this POST from an external scheduler, for example daily at 9 a.m. in the owner's time zone. Use the exact HTTPS URL from `sprite info` as `SPRITE_ORIGIN`. Inject the Sprites organization token as `SPRITES_TOKEN` and the app's wake secret as `WAKE_TOKEN`. The first authenticates to Fly's private URL. The second authenticates to Julius.
+A Sprite sleeps until something calls it, and Sprites have no scheduler. `julius-heartbeat` is a Cloudflare Worker that calls `/wake` once an hour from 8 a.m. to 10 p.m. Pacific. It has no web address. Julius decides whether there is anything worth saying. [When he speaks first](docs/specs/outreach.md)
+
+Remove `AS_OF` from the Sprite's `.env.sprite` first and restart the service, or his calendar never moves. Then, from this directory with Wrangler 4 signed in:
 
 ```sh
-curl --fail-with-body --silent --show-error --max-time 40 --retry 2 --retry-max-time 90 \
+bun run heartbeat:setup --sprite "$SPRITE_NAME"
+```
+
+It reads `SPRITE_ORIGIN` and `WAKE_TOKEN` from `.env.sprite`, wakes Julius once to prove them, deploys `julius-heartbeat-…`, and stores both as Worker secrets. It prints neither. The first run can take 15 minutes to start, and the inbox shows when Julius last looked. The setup page's last step has a prompt that lets Claude, ChatGPT, or a coding agent do this with you. A private Sprite URL also needs a Sprites token in `SPRITES_TOKEN`, which can control every Sprite in that organization. A public URL with `APP_PASSWORD` needs none. [Cloudflare Cron Triggers](https://developers.cloudflare.com/workers/configuration/cron-triggers/)
+
+See the schedule without waiting for it:
+
+```sh
+bun run rhythm 30
+```
+
+To stop it, run `wrangler delete --config wrangler.heartbeat.toml --name julius-heartbeat-NAME`.
+
+#### Another scheduler
+
+Any scheduler can send the same request. `SPRITES_TOKEN` is only for a private Sprite URL.
+
+```sh
+curl --fail-with-body --silent --show-error --max-time 110 --retry 2 \
   -X POST "$SPRITE_ORIGIN/wake" \
   -H "Authorization: Bearer $SPRITES_TOKEN" \
   -H "X-Wake-Token: $WAKE_TOKEN"
 ```
 
-The request wakes the Sprite and its registered HTTP service. Success is HTTP 200 with a JSON `created` count for newly inserted renewal and budget check-ins. Run once, save an answer in the inbox, then repeat the request after the Sprite idles. The saved answer remains on disk. [Fly.io private URL authentication](https://docs.fly.io/sprites/concepts/networking#url-authentication) · [Fly.io token setup](https://docs.fly.io/sprites/cli/authentication#cicd-authentication)
+Success is HTTP 200 with a JSON `created` count for newly inserted check-ins. [Fly.io private URL authentication](https://docs.fly.io/sprites/concepts/networking#url-authentication) · [Fly.io token setup](https://docs.fly.io/sprites/cli/authentication#cicd-authentication)
 
 ### Optional Slack DM
 

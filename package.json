@@ -15,6 +15,8 @@
     "doctor": "bun src/cli.ts doctor",
     "vapid": "bun src/cli.ts vapid",
     "snapshot": "bun src/cli.ts snapshot",
+    "rhythm": "bun src/cli.ts rhythm",
+    "heartbeat:setup": "bun src/heartbeat-setup.ts",
     "chat": "bun src/cli.ts chat",
     "typecheck": "tsc --noEmit",
     "test": "bun test"
