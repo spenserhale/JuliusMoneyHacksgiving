@@ -241,10 +241,12 @@ test("a chat answer can use only numbers from the facts", async () => {
     const system = body.messages[0].content as string;
     const user = body.messages[1].content as string;
     if (user.startsWith("FACTS")) {
-      expect(system).toContain("Famous, read these first");
-      expect(system).toContain("Bones are expensive");
+      expect(system).toContain("How Julius talks");
+      expect(system).toContain("This reply saves nothing");
+      // A model repeats what it is given, so no show line or name goes in.
+      expect(system).not.toMatch(/Rochelle|Tonya|Everybody Hates|Bones are expensive/i);
     } else {
-      expect(system).not.toContain("Famous, read these first");
+      expect(system).not.toContain("How Julius talks");
     }
     return Response.json({ message: { role: "assistant", content } });
   });

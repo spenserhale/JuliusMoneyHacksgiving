@@ -1,11 +1,10 @@
 import { budgetCheckIns, selectDueRenewalCheckIns } from "@julius-money/core";
 import { Buffer } from "node:buffer";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import accounts from "../../fixtures/accounts.json";
-import { parseRegister } from "../register";
 import { renewalPromptText, renewalWindowDays } from "../renewal-copy";
 import { formType, judgeOrigin, maxFormBytes, proxyAddressHeader, proxySecretHeader, validProxySecret, visitorAddress } from "./proxy";
 import { pagePolicy } from "./policy";
+import { sampleRegister as register } from "./sample-month";
 import { storyAssetPath } from "./story-routes";
 import { renderWebDemo, renderWebGate } from "./web-page";
 
@@ -56,7 +55,6 @@ function gate(error?: string): Response {
 }
 
 function fixturePage(): Response {
-  const register = parseRegister(JSON.stringify(accounts), "fixtures/accounts.json");
   const renewals = selectDueRenewalCheckIns(register.notices, {
     personId: "visitor",
     sourceId: "web-demo",

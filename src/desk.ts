@@ -1,5 +1,5 @@
 import type { Approval, Approvals } from "./approvals";
-import { categoryChange, type ChangeWriter } from "./changes";
+import { categoryChange, keptResult, type ChangeWriter } from "./changes";
 import type { Inbox } from "./inbox";
 import type { JobQueue } from "./queue";
 import type { Register } from "./register";
@@ -76,7 +76,7 @@ export function createDesk({ approvals, queue, runs, inbox, personId, writer, re
       if (change.kind === "keep") {
         const decision = await inbox.correlateDecision({ id: change.cardId, personId });
         if (decision) inbox.keep(decision);
-        return settle(approval, Boolean(decision), decision ? `${change.service} stays this month.` : "That renewal is no longer here.", late);
+        return settle(approval, Boolean(decision), decision ? keptResult(change.service) : "That renewal is no longer here.", late);
       }
       const result = await writer.apply(change, {
         plan: approval.plan,

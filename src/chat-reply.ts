@@ -43,6 +43,12 @@ const notices: Record<string, (place: Place, detail: string) => Notice> = {
     actions: [{ label: "Open this check-in", href: `/#check-in-${cardId}` }],
     calm: true,
   }),
+  // The model said something happened. Nothing does until the owner answers the check-in.
+  unsaved: () => ({
+    text: "Nothing is saved from this chat. It stays open in the inbox until you answer it there.",
+    actions: [inbox],
+    calm: true,
+  }),
   suggest: (_, detail) => {
     const [cardId = "", ...name] = detail.split(" ");
     const category = name.join(" ");
@@ -156,13 +162,21 @@ export function unmatchedAmounts(answer: string, facts: string): string[] {
   return [...new Set(missing)];
 }
 
+// "We kept $122.02" is about money, not a check-in.
+const settledWords = /\b(?:(?<!\b(?:we|you) )kept|filed|moved|settled|saved|marked|closed|cancell?ed|wrote (?:it|that) down|stays)\b/i;
+
+/** True when an answer sounds like a decision was recorded. Table and chart rows are not claims. */
+export function claimsSaved(answer: string): boolean {
+  return settledWords.test(answer.replace(/```[\s\S]*?```/g, " ").replace(/^\|.*$/gm, " "));
+}
+
 /**
  * Answers the owner in the web chat.
  * A failure says what went wrong and where to fix it. An amount the register does not state is flagged under the
  * answer, not hidden. isGroundedThread and the decision model's check are paused here, since both rejected correct answers.
  */
 export async function ownerReply({
-  voice, ollama, facts, registerFailed = false, sprite = false, history, question,
+  voice, ollama, facts, registerFailed = false, sprite = false, history, question, open = 0,
 }: {
   voice?: Voice;
   ollama?: OllamaConfig;
@@ -171,6 +185,8 @@ export async function ownerReply({
   sprite?: boolean;
   history: ChatTurn[];
   question: string;
+  /** Check-ins still waiting for an answer. */
+  open?: number;
 }): Promise<ChatReply[]> {
   const place = sprite ? "sprite" : placeOf(ollama);
   if (registerFailed) return [problem("register", place)];
@@ -185,6 +201,7 @@ export async function ownerReply({
     return [
       { role: "assistant", text: answer },
       ...(missing.length ? [problem("amounts", place, missing.join(", "))] : []),
+      ...(open && claimsSaved(answer) ? [problem("unsaved", place)] : []),
     ];
   } catch (error) {
     const reply = providerProblem(error, place, ollama?.model ?? "the chat model");

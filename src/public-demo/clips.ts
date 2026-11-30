@@ -1,8 +1,10 @@
+import { answerInInbox } from "../changes";
 import { renderAssistantContent } from "../chat-rich";
 import { demoName } from "../demo-person";
 import { escapeHtml } from "../page";
 import { nudge } from "../reachout";
 import type { JuliusFace } from "./brand/rig/julius-face.js";
+import { monthEndMoment } from "./moments";
 import type { createSavingsDemo } from "./scenarios";
 import type { StoryId } from "./story-routes";
 
@@ -29,6 +31,13 @@ export function cueList(cues: readonly Cue[]): string {
   return cues.map((cue) => cue.join(" ")).join(",");
 }
 
+/** The inbox ticket at the end of a clip. The first button is the one pressed. */
+interface Desk {
+  note: string;
+  buttons: readonly [string, string?];
+  result: string;
+}
+
 export interface Clip {
   id: StoryId;
   /** What his face does, matched to what is on screen. The last one is the resting face. */
@@ -43,21 +52,16 @@ export interface Clip {
   /** Julius's question. Absent when you ask first. */
   prompt?: string;
   reply: string;
-  /** Scripted for the clip, after the saved reply. The app stops at the saved reply. */
+  /** What Julius says back. A question to approve is the app's own sentence. Anything else is scripted. */
   closer?: string;
-  /** A chat answer with tables and charts, instead of the saved reply. */
+  /** Where the answer is recorded. The chat saves nothing, so every decision ends in the inbox. */
+  desk?: Desk;
+  /** A chat answer with tables and charts, instead of a spoken one. */
   answer?: string;
   /** What the slip shows once the answer is in. */
   ending?: string;
   /** Julius smiles. Only for a month that finished on budget. */
   pleased?: boolean;
-}
-
-/** The reply Julius already gives when he saves an answer. */
-export const savedReply = "Wrote it down.";
-
-function closing({ closer }: Clip): string {
-  return closer ? `${savedReply} ${closer}` : savedReply;
 }
 
 function attribute(value: string): string {
@@ -90,7 +94,7 @@ function moodLabels(clip: Clip): string {
   const label = (window: string, text: string) => `<span class="${window}">${text}</span>`;
   const ledger = "Keeping an eye on the ledger";
   const checking = "Checking the register…";
-  if (clip.pleased) return label("w-0-20", ledger) + label("w-20-60", "Now that’s under budget") + label("w-60-74", checking);
+  if (clip.pleased) return label("w-0-20", "Ready when you are") + label("w-20-60", "Now that’s under budget") + label("w-60-74", checking);
   if (clip.answer) {
     return label("d-ready", "Ready when you are") + label("d-typing", "Thinking…")
       + label("d-checking", checking) + label("d-ledger", ledger);
@@ -115,7 +119,8 @@ export function renderClip(clip: Clip, caption: string, waiting = 0): string {
   const name = `clip-${clip.id}`;
   const description = [
     clip.opening, clip.prompt && `Julius: ${clip.prompt}`, `${demoName}: ${clip.reply}`,
-    clip.answer ? undefined : `Julius: ${closing(clip)}`, clip.ending,
+    clip.closer && `Julius: ${clip.closer}`,
+    clip.desk && `In the inbox, ${demoName} presses ${clip.desk.buttons[0]}. ${clip.desk.result}`, clip.ending,
   ].filter(Boolean).join(" ");
   const thinking = '<p class="clip-julius clip-thinking"><i></i><i></i><i></i><span>Checking the ledger…</span></p>';
   const you = `<p class="clip-you in-61">${escapeHtml(clip.reply)}</p>`;
@@ -129,9 +134,14 @@ export function renderClip(clip: Clip, caption: string, waiting = 0): string {
               ${you}
               <div class="clip-answer">
                 ${thinking}
-                <p class="clip-julius in-74">${escapeHtml(closing(clip))}</p>
+                <p class="clip-julius in-74">${escapeHtml(clip.closer ?? "")}</p>
               </div>`;
-  return `<figure class="clip ${name}" data-clip data-cues="${cueList(clip.cues)}">
+  const desk = clip.desk ? `
+            <div class="clip-desk in-78"><b>Inbox</b>${swap(
+              `<span class="clip-desk-note">${escapeHtml(clip.desk.note)}</span><i class="clip-press">${escapeHtml(clip.desk.buttons[0])}</i>${clip.desk.buttons[1] ? `<i>${escapeHtml(clip.desk.buttons[1])}</i>` : ""}`,
+              `<i class="clip-check">✓</i> ${escapeHtml(clip.desk.result)}`,
+            )}</div>` : "";
+  return `<figure class="clip ${name}${clip.desk ? " clip-decides" : ""}" data-clip data-cues="${cueList(clip.cues)}">
       <div class="clip-view" role="img" aria-label="${attribute(description)}">
         <div class="clip-app">
           <div class="clip-rail">
@@ -149,13 +159,13 @@ ${rows.length ? `          <div class="clip-slip in-${first}">
 ` : ""}          <div class="clip-canvas">
             <p class="clip-head"><b>Chat</b></p>
             <div class="clip-thread">
-              <p class="clip-empty"><b>Welcome, ${demoName}.</b><span>Ask about the money. I read the register and answer from it. I don't change the budget.</span></p>
+              <p class="clip-empty"><b>Welcome, ${demoName}.</b><span>Ask about the money. I read the register and answer from it.</span></p>
               ${thread}
             </div>
             <div class="clip-composer">
               <p><span class="clip-placeholder">Ask Julius anything about your budget…</span><span class="clip-typed">${escapeHtml(clip.reply)}</span></p>
               <span class="clip-send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></span>
-            </div>
+            </div>${desk}
           </div>${clip.push ? `
           <div class="clip-push"><img src="/julius.png" alt="" width="40" height="40"><p><b>Julius Money</b><span>${escapeHtml(clip.push)}</span></p></div>` : ""}
           <span class="clip-cursor"><svg viewBox="0 0 24 24"><path d="M4 2v18l5-5 3.2 7 3-1.4L12 14h7z"/></svg></span>
@@ -172,6 +182,7 @@ export function createClips(
     if (!text) throw new Error(`Missing ${label} for a homepage clip.`);
     return text;
   };
+  const monthEnd = monthEndMoment();
   return {
     delivery: {
       id: "delivery",
@@ -188,11 +199,12 @@ export function createClips(
       prompt: required(budget.find(({ text }) => text.includes(delivery.payee))?.text, "DoorDash prompt"),
       reply: "I’m cooking next time.",
       closer: "Make enough for lunch.",
+      desk: { note: "“I’m cooking next time.”", buttons: ["Save answer"], result: "Answer saved." },
     },
     streaming: {
       id: "streaming",
       // Netflix alone is fine. The total is not.
-      cues: [[0, "neutral"], [16, "surprised"], [23, "skeptical"], [46, "thinking"], [74, "neutral"]],
+      cues: [[0, "neutral"], [16, "surprised"], [23, "skeptical"], [46, "thinking"], [74, "skeptical"], [85, "neutral"]],
       opening: "The register lists a Netflix payment, then an HBO renewal, then what they cost together.",
       slipTitle: "From the register",
       rows: [
@@ -201,15 +213,16 @@ export function createClips(
       ],
       prompt: required(renewals[0]?.text, "HBO prompt"),
       reply: "Keep it. I’m mid-series.",
-      closer: "Go ahead, finish your stories.",
+      closer: `${subscriptions.approval.question} ${answerInInbox}`,
+      desk: { note: "Needs your approval", buttons: ["Approve", "Deny"], result: subscriptions.approval.result },
     },
     reallocation: {
       id: "reallocation",
       // The gas bar passes its plan at 12%. Covering it lets him relax.
-      cues: [[0, "neutral"], [12, "surprised"], [20, "concerned"], [46, "thinking"], [75, "neutral"]],
+      cues: [[0, "neutral"], [12, "surprised"], [20, "concerned"], [46, "thinking"], [74, "concerned"], [85, "neutral"]],
       opening: `The gas bar runs past its ${reallocation.over.plan} plan while ${reallocation.sources.map(({ name }) => name).join(" and ")} still have money.`,
       slipTitle: "November so far",
-      settledTitle: `After you move ${reallocation.over.amount}`,
+      settledTitle: "After you approve",
       rows: [
         { label: reallocation.over.name, amount: `${reallocation.over.amount} over`, settled: "Covered", bar: { kept: reallocation.over.planShare, over: 100 - reallocation.over.planShare } },
         ...reallocation.sources.map(({ name, left, share, keptShare, remaining }) => ({
@@ -220,19 +233,21 @@ export function createClips(
       ],
       prompt: required(budget.find(({ kind }) => kind === "overbudget")?.text, "gas prompt"),
       reply: `Take it from ${reallocation.chosen.name}.`,
-      closer: "Now go move it.",
-      ending: `After you move ${reallocation.over.amount}, gas is covered and ${reallocation.chosen.name} has ${reallocation.chosen.remaining} left.`,
+      closer: `${reallocation.approval.question} ${answerInInbox}`,
+      desk: { note: "Needs your approval", buttons: ["Approve", "Deny"], result: reallocation.approval.result },
+      ending: `After that, gas is covered and ${reallocation.chosen.name} has ${reallocation.chosen.remaining} left.`,
     },
     goals: {
       id: "goals",
       // The frown goes as the ticks add up.
       cues: [[0, "skeptical"], [10, "neutral"], [20, "pleased"], [46, "welcome"], [60, "thinking"], [74, "pleased"]],
-      opening: `All ${goals.count} categories are ticked off for November, and Julius changes from a skeptical look to a smile.`,
+      opening: `A month-end notification opens the chat. All ${goals.count} categories are ticked off for November, and Julius changes from a skeptical look to a smile.`,
+      push: monthEnd.line,
       slipTitle: "November, closed",
       rows: goals.rows.map(({ name, left }) => ({ label: name, amount: left, checked: true })),
-      prompt: goals.text,
-      reply: "Savings. All of it.",
-      closer: "Don't touch it.",
+      prompt: monthEnd.message,
+      reply: "So how much is left?",
+      closer: goals.text,
       pleased: true,
     },
     data: {

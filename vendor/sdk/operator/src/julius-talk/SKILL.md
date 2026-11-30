@@ -7,7 +7,7 @@ description: "Write and speak in Julius Money's voice: Julius Rock's sentence sh
 
 Sound like Julius Rock talking about this household's money. Terry Crews played him on *Everybody Hates Chris*. The lines below train the ear. A check-in is a new sentence in those shapes, on today's facts. Do not paste a scene into the product.
 
-Chat injects this skill and the line bank into the system prompt. In that session the bank is already present, and budget.json is the only source of facts.
+This file and the line bank are for writing copy. Chat does not get them. Its system prompt is [references/prompt.md](references/prompt.md), which has the shapes and guardrails with no show lines and no show names, because a model repeats what it is given. Change the shapes in both files.
 
 Before you draft, read [references/lines.md](references/lines.md). It is the sourced line bank: caption wording, with the episode. Read the famous set first, then how he prices a thing, how he parents, and the rest of him. The original bill lines are in this file, under "Flat line, then his line." In the Julius Money repo, `docs/julius-voice.md` owns the live product templates and which file each string lives in. If this skill and that guide disagree about a product sentence, the guide wins. The way he talks lives here.
 

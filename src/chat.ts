@@ -412,7 +412,7 @@ function promptChips(): string {
 export function renderChat({
   messages, threads = [], activeId = "", defaultSessionId = "", connection, draft = "", error, readOnly = false,
   signedIn = false, pushEnabled = false, devReload = false, formAction = "/chat", efforts = [], effort = 0,
-  pending = 0, catchUp = false, ownerName,
+  pending = 0, catchUp = false, ownerName, changes = false,
 }: {
   messages: ChatMessage[];
   threads?: ThreadSummary[];
@@ -433,6 +433,8 @@ export function renderChat({
   pending?: number;
   catchUp?: boolean;
   ownerName?: string;
+  /** The owner has turned changes on, so he can ask to make one. */
+  changes?: boolean;
 }): string {
   const isEmpty = messages.length === 0;
   const initialMood = isEmpty ? "welcome" : "skeptical";
@@ -443,7 +445,7 @@ export function renderChat({
   const threadMarkup = isEmpty
     ? `<section class="stage-empty" data-empty-state id="end">
         <h2>${ownerName ? `Welcome, ${escapeHtml(ownerName)}.` : "Ask about the money."}</h2>
-        <p>${ownerName ? "Ask about the money. " : ""}I read the register and answer from it. I don't change the budget.</p>
+        <p>${ownerName ? "Ask about the money. " : ""}I read the register and answer from it.${changes ? "" : " I don't change the budget."}</p>
       </section>`
     : messages.map((message, index) => {
       const isLast = index === messages.length - 1;

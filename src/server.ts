@@ -12,7 +12,7 @@ import { postCatchUp, renderCatchUp, renderCatchUpDown } from "./catch-up-page";
 import { AppAuth, readLoginPost, renderLogin, safeNextPath, signInVisitor } from "./auth";
 import { createRegisterSource, type Register, type RegisterSource } from "./box";
 import { createBrain, type AgentMessage } from "./brain";
-import { ChangeOverlay, createYnabWriter } from "./changes";
+import { answerInInbox, ChangeOverlay, createYnabWriter } from "./changes";
 import {
   ChatLog, chatCookie, chatSession, connectionLabel, readChatPost, renderChat,
 } from "./chat";
@@ -194,7 +194,7 @@ export function startServer(
       if (outcome.kind === "answer") return outcome.acted ? outcome.text : undefined;
       if (outcome.kind === "proposals") {
         const asked = outcome.approvalIds.map((id) => approvals.get(id)?.text).filter(Boolean);
-        return [...asked, "Approve or deny it in the inbox."].join("\n\n");
+        return [...asked, answerInInbox].join("\n\n");
       }
     } catch {
       console.error("Web chat run failed. Answering without it.");
@@ -459,6 +459,7 @@ export function startServer(
       error,
       readOnly,
       formAction,
+      changes: Boolean(desk),
       ...shellOptions(),
     }), status, {
       "Content-Type": "text/html; charset=utf-8",
@@ -482,10 +483,11 @@ export function startServer(
     let facts: string | undefined;
     let registerFailed = false;
     let names: string[] = [];
+    const open = inbox.openCards(personId);
     try {
       const { budget } = await readRegister();
       names = assignableNames(budget);
-      if (budget) facts = chatFacts(budget, config.today(), inbox.openCards(personId));
+      if (budget) facts = chatFacts(budget, config.today(), open);
     } catch {
       registerFailed = true;
       console.error("Register source read failed.");
@@ -501,6 +503,7 @@ export function startServer(
       : await actFromWeb(parsed.message, earlier, card?.open ? card.text : undefined);
     const replies: ChatReply[] = acted ? [{ role: "assistant", text: acted }] : await ownerReply({
       voice: ollama && createVoice(ollama, undefined, config.ownerName), ollama, facts, registerFailed, sprite: config.mode === "sprite", question: parsed.message,
+      open: open.length,
       // A model that reads its own error messages starts repeating them.
       history: earlier.flatMap(({ role, text }) => role === "notice" ? [] : [{ role, content: text }]),
     });

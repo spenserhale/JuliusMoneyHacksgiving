@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { chatFacts } from "./assistant";
 import type { Approvals, Approval, Change } from "./approvals";
 import type { AgentMessage, Brain, BrainReply, Tool, ToolCall } from "./brain";
-import { categoryChange, purchaseLabel, sameName } from "./changes";
+import { categoryChange, keepQuestion, moveQuestion, purchaseLabel, sameName } from "./changes";
 import type { Judge } from "./decision";
 import type { Inbox } from "./inbox";
 import { amountsIn, formatMoney, parseMoney } from "./money";
@@ -192,11 +192,11 @@ export function createAgent({
       if (amountMinor > from.availableMinor) {
         return `${from.name} has ${formatMoney(budget.currency, Math.max(0, from.availableMinor))} ${notEnough}`;
       }
-      return propose(run, {
-        kind: "move", month: budget.month, currency: budget.currency, amountMinor,
+      const move = {
+        kind: "move" as const, month: budget.month, currency: budget.currency, amountMinor,
         fromCategoryId: from.id, fromCategory: from.name, toCategoryId: to.id, toCategory: to.name,
-      }, `${formatMoney(budget.currency, amountMinor)} out of ${from.name} and into ${to.name}. That leaves ${from.name} with ${
-        formatMoney(budget.currency, from.availableMinor - amountMinor)}. Do it?`);
+      };
+      return propose(run, move, moveQuestion(move, from.availableMinor));
     }
 
     const service = typeof args.service === "string" ? args.service.trim() : "";
@@ -204,7 +204,7 @@ export function createAgent({
       kind === "renewal" && line.toLowerCase().startsWith(`${service.toLowerCase()} `)) : undefined;
     if (!card) return "No open renewal check-in names that service.";
     return propose(run, { kind: "keep", cardId: card.id, service: card.text.slice(0, service.length) },
-      `Keep ${card.text.slice(0, service.length)} this month? I only write down a yes.`);
+      keepQuestion(card.text.slice(0, service.length)));
   }
 
   /** Tool calls from the last reply that have no saved result yet. More than one only after a crash. */

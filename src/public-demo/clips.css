@@ -2,6 +2,7 @@
  * Looping chat clips for the homepage stories, after https://stepshots.com/css-feature-clips.
  * One 14-second timeline: 4% the register arrives, 20% Julius asks, 46% you type, 59% you send,
  * 63% he checks, 74% he answers, 96% everything fades for the loop. Percentages match data-cues.
+ * A clip that ends in a decision shows the inbox at 78% and the press at 84%, and runs 17 seconds.
  * Base styles are the last frame, so anything that leaves has opacity 0 here. Sizes are em or cqw so
  * a clip scales like a video. Colors and shapes copy the chat in src/chat.ts.
  */
@@ -66,7 +67,7 @@
 .clip-before { opacity: 0; }
 
 /* Conversation */
-.clip-canvas { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 0 1.4em 1.4em 0; background: radial-gradient(circle at 85% 6%, rgba(53, 84, 63, .06), transparent 44%), var(--chat-paper); }
+.clip-canvas { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; border-radius: 0 1.4em 1.4em 0; background: radial-gradient(circle at 85% 6%, rgba(53, 84, 63, .06), transparent 44%), var(--chat-paper); }
 .clip-head { display: flex; align-items: center; justify-content: space-between; padding: .65em 1.3em; border-bottom: 1px solid var(--chat-rule); }
 .clip-head b { font: 500 1.15em/1.2 var(--serif); }
 .clip-thread { position: relative; flex: 1; display: flex; flex-direction: column; gap: .8em; min-height: 0; padding: 1.1em 1.3em; }
@@ -88,6 +89,14 @@
 .clip-typed { justify-self: start; opacity: 0; }
 .clip-send { display: grid; place-items: center; flex: none; width: 2.5em; height: 2.5em; border-radius: 50%; background: var(--forest); color: #fffdfa; }
 .clip-send svg { width: 1.1em; height: 1.1em; }
+/* The inbox ticket covers the composer once the chat has nothing left to say. */
+.clip-desk { position: absolute; z-index: 2; right: 1.2em; bottom: 1.1em; left: 1.2em; display: flex; align-items: center; gap: .8em; min-height: 3.35em; padding: .42em .6em .42em 1.1em; background: #fffdfa; border: .1em solid #b9c9bb; border-left: .32em solid var(--chat-copper); border-radius: 1em; box-shadow: 0 .6em 1.8em rgba(37, 37, 30, .16); }
+.clip-desk > b { flex: none; color: #5c5b50; font-size: .68em; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.clip-desk .clip-swap { flex: 1; min-width: 0; }
+.clip-desk .clip-before, .clip-desk .clip-after { display: flex; align-items: center; gap: .5em; min-width: 0; font-weight: 600; }
+.clip-desk-note { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.clip-desk i:not(.clip-check) { flex: none; padding: .38em .95em; border: .1em solid #cfc6b6; border-radius: 2em; color: #243b2c; font-size: .84em; font-style: normal; font-weight: 700; }
+.clip-desk i.clip-press:not(.clip-check) { color: #fffdfa; background: var(--forest); border-color: var(--forest); }
 .clip-push { position: absolute; z-index: 3; top: 1em; right: 1em; display: flex; align-items: center; gap: .75em; width: 23em; padding: .7em .9em; border: 1px solid rgba(16, 45, 40, .14); border-radius: 1.1em; background: #fffdfa; box-shadow: 0 .9em 2.4em rgba(16, 45, 40, .26); opacity: 0; }
 .clip-push img { flex: none; width: 2.5em; height: 2.5em; border-radius: .6em; background: var(--chat-paper); }
 .clip-push p { display: grid; font-size: .84em; line-height: 1.4; }
@@ -113,12 +122,19 @@
   .clip-goals .clip-slip ul { grid-template-columns: 1fr 1fr; column-gap: 1.2em; }
   .clip-push { right: .7em; left: .7em; top: .7em; width: auto; }
   .clip-data { --scroll-1: -2em; --scroll-2: -5em; }
+  .clip-reallocation .clip-app { height: 51em; }
+  .clip-desk { gap: .45em; padding: .42em .45em .42em .6em; }
+  .clip-desk-note { font-size: .78em; }
+  .clip-desk .clip-before { gap: .3em; }
+  .clip-desk i:not(.clip-check) { padding: .38em .65em; }
+  .clip.clip-decides { --press-x: 65%; --press-y: 92%; }
+  .clip.clip-delivery.clip-decides { --press-x: 78%; }
   .clip-cursor { --send-x: 89%; --send-y: 93.5%; --push-x: 82%; --push-y: 8%; width: 1.7em; height: 1.7em; border-radius: 50%; background: rgba(16, 45, 40, .28); box-shadow: 0 0 0 .12em rgba(255, 255, 255, .7); }
   .clip-cursor svg { display: none; }
 }
 
 /* Motion */
-.in-4, .in-7, .in-10, .in-13, .in-16, .in-19, .in-20, .in-26, .in-32, .in-61, .in-74 { animation: var(--t) cubic-bezier(.22, 1, .36, 1) infinite; }
+.in-4, .in-7, .in-10, .in-13, .in-16, .in-19, .in-20, .in-23, .in-26, .in-29, .in-32, .in-35, .in-61, .in-74, .in-78 { animation: var(--t) cubic-bezier(.22, 1, .36, 1) infinite; }
 .in-4 { animation-name: clip-in-4; }
 .in-7 { animation-name: clip-in-7; }
 .in-10 { animation-name: clip-in-10; }
@@ -126,10 +142,14 @@
 .in-16 { animation-name: clip-in-16; }
 .in-19 { animation-name: clip-in-19; }
 .in-20 { animation-name: clip-in-20; }
+.in-23 { animation-name: clip-in-23; }
 .in-26 { animation-name: clip-in-26; }
+.in-29 { animation-name: clip-in-29; }
 .in-32 { animation-name: clip-in-32; }
+.in-35 { animation-name: clip-in-35; }
 .in-61 { animation-name: clip-in-61; }
 .in-74 { animation-name: clip-in-74; }
+.in-78 { animation-name: clip-in-78; }
 @keyframes clip-in-4 { 0%, 4% { opacity: 0; translate: 0 .7em; } 7%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 @keyframes clip-in-7 { 0%, 7% { opacity: 0; translate: 0 .7em; } 10%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 @keyframes clip-in-10 { 0%, 10% { opacity: 0; translate: 0 .7em; } 13%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
@@ -137,10 +157,14 @@
 @keyframes clip-in-16 { 0%, 16% { opacity: 0; translate: 0 .7em; } 19%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 @keyframes clip-in-19 { 0%, 19% { opacity: 0; translate: 0 .7em; } 22%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 @keyframes clip-in-20 { 0%, 20% { opacity: 0; translate: 0 .7em; } 23%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-23 { 0%, 23% { opacity: 0; translate: 0 .7em; } 26%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 @keyframes clip-in-26 { 0%, 26% { opacity: 0; translate: 0 .7em; } 29%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-29 { 0%, 29% { opacity: 0; translate: 0 .7em; } 32%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 @keyframes clip-in-32 { 0%, 32% { opacity: 0; translate: 0 .7em; } 35%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-35 { 0%, 35% { opacity: 0; translate: 0 .7em; } 38%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 @keyframes clip-in-61 { 0%, 61% { opacity: 0; translate: 0 .7em; } 63%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 @keyframes clip-in-74 { 0%, 74% { opacity: 0; translate: 0 .7em; } 76%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
+@keyframes clip-in-78 { 0%, 78% { opacity: 0; translate: 0 .7em; } 80%, 96% { opacity: 1; translate: 0 0; } 100% { opacity: 0; } }
 
 /* Labels swap instantly. Two labels mid-fade smear. */
 .w-0-20, .w-0-46, .w-20-46, .w-20-60, .w-46-60, .w-60-74 { animation: var(--t) step-end infinite; }
@@ -201,9 +225,25 @@
 @keyframes clip-over { 0%, 12% { scale: 0 1; fill: var(--chat-copper); } 18%, 75% { scale: 1 1; fill: var(--chat-copper); } 80%, 100% { scale: 1 1; fill: #8fb396; } }
 @keyframes clip-moved { 0%, 12% { transform: scaleX(0); fill: var(--forest); } 18%, 75% { transform: scaleX(1); fill: var(--forest); } 81%, 100% { transform: scaleX(0); fill: var(--chat-copper); } }
 
-/* The cursor taps the notification when there is one, then Send. */
+/* A decision changes the slip when the inbox takes it, not when he answers. */
+.clip-decides { --t: 17s; --press-x: 80%; --press-y: 91%; }
+.clip-delivery.clip-decides { --press-x: 88%; }
+.clip-decides .clip-before { animation-name: clip-before-late; }
+.clip-decides .clip-after { animation-name: clip-after-late; }
+.clip-decides .clip-over { animation-name: clip-over-late; }
+.clip-decides .clip-moved { animation-name: clip-moved-late; }
+@keyframes clip-before-late { 0% { opacity: 1; } 85%, 100% { opacity: 0; } }
+@keyframes clip-after-late { 0% { opacity: 0; } 85%, 100% { opacity: 1; } }
+@keyframes clip-over-late { 0%, 12% { scale: 0 1; fill: var(--chat-copper); } 18%, 85% { scale: 1 1; fill: var(--chat-copper); } 89%, 100% { scale: 1 1; fill: #8fb396; } }
+@keyframes clip-moved-late { 0%, 12% { transform: scaleX(0); fill: var(--forest); } 18%, 85% { transform: scaleX(1); fill: var(--forest); } 90%, 100% { transform: scaleX(0); fill: var(--chat-copper); } }
+.clip-press { animation: clip-press var(--t) ease infinite; }
+@keyframes clip-press { 0%, 83.4% { scale: 1; } 84.2% { scale: .9; } 85.4%, 100% { scale: 1; } }
+
+/* The cursor taps the notification when there is one, then Send, then the inbox when there is a decision. */
 .clip-cursor { animation: clip-cursor var(--t) ease-in-out infinite; }
-.clip-delivery .clip-cursor { animation-name: clip-cursor-push; }
+.clip-goals .clip-cursor { animation-name: clip-cursor-push; }
+.clip-decides .clip-cursor { animation-name: clip-cursor-press; }
+.clip-delivery.clip-decides .clip-cursor { animation-name: clip-cursor-push-press; }
 @keyframes clip-cursor {
   0%, 40% { opacity: 0; left: 70%; top: 70%; } 42% { opacity: 1; left: 70%; top: 70%; } 45%, 56% { opacity: 1; left: 66%; top: var(--send-y); }
   58.5% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 59.4% { scale: .8; } 60.5%, 63% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 66%, 100% { opacity: 0; left: var(--send-x); top: var(--send-y); }
@@ -212,6 +252,17 @@
   0%, 6% { opacity: 0; left: 55%; top: 55%; } 8% { opacity: 1; left: 55%; top: 55%; } 13%, 15% { opacity: 1; left: var(--push-x); top: var(--push-y); scale: 1; } 15.8% { scale: .8; } 17% { opacity: 1; left: var(--push-x); top: var(--push-y); scale: 1; }
   20% { opacity: 0; left: var(--push-x); top: var(--push-y); } 40% { opacity: 0; left: 70%; top: 70%; } 42% { opacity: 1; left: 70%; top: 70%; } 45%, 56% { opacity: 1; left: 66%; top: var(--send-y); }
   58.5% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 59.4% { scale: .8; } 60.5%, 63% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 66%, 100% { opacity: 0; left: var(--send-x); top: var(--send-y); }
+}
+@keyframes clip-cursor-press {
+  0%, 40% { opacity: 0; left: 70%; top: 70%; } 42% { opacity: 1; left: 70%; top: 70%; } 45%, 56% { opacity: 1; left: 66%; top: var(--send-y); }
+  58.5% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 59.4% { scale: .8; } 60.5%, 63% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 66% { opacity: 0; left: var(--send-x); top: var(--send-y); } 79% { opacity: 0; left: 62%; top: 74%; } 81% { opacity: 1; left: 62%; top: 74%; }
+  83.4% { opacity: 1; left: var(--press-x); top: var(--press-y); scale: 1; } 84.2% { scale: .8; } 85.4%, 87% { opacity: 1; left: var(--press-x); top: var(--press-y); scale: 1; } 90%, 100% { opacity: 0; left: var(--press-x); top: var(--press-y); }
+}
+@keyframes clip-cursor-push-press {
+  0%, 6% { opacity: 0; left: 55%; top: 55%; } 8% { opacity: 1; left: 55%; top: 55%; } 13%, 15% { opacity: 1; left: var(--push-x); top: var(--push-y); scale: 1; } 15.8% { scale: .8; } 17% { opacity: 1; left: var(--push-x); top: var(--push-y); scale: 1; }
+  20% { opacity: 0; left: var(--push-x); top: var(--push-y); } 40% { opacity: 0; left: 70%; top: 70%; } 42% { opacity: 1; left: 70%; top: 70%; } 45%, 56% { opacity: 1; left: 66%; top: var(--send-y); }
+  58.5% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 59.4% { scale: .8; } 60.5%, 63% { opacity: 1; left: var(--send-x); top: var(--send-y); scale: 1; } 66% { opacity: 0; left: var(--send-x); top: var(--send-y); } 79% { opacity: 0; left: 62%; top: 74%; } 81% { opacity: 1; left: 62%; top: 74%; }
+  83.4% { opacity: 1; left: var(--press-x); top: var(--press-y); scale: 1; } 84.2% { scale: .8; } 85.4%, 87% { opacity: 1; left: var(--press-x); top: var(--press-y); scale: 1; } 90%, 100% { opacity: 0; left: var(--press-x); top: var(--press-y); }
 }
 
 /* View data: you ask first, so this clip has its own 18-second timeline. The answer scrolls like the chat does. */

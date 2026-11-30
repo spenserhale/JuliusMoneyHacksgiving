@@ -117,6 +117,23 @@ export function categoryChange(
   };
 }
 
+/** What Julius asks before he moves money. `availableMinor` is what the paying category has now. */
+export function moveQuestion({ amountMinor, currency, fromCategory, toCategory }: Pick<Move, "amountMinor" | "currency" | "fromCategory" | "toCategory">, availableMinor: number): string {
+  return `${formatMoney(currency, amountMinor)} out of ${fromCategory} and into ${toCategory}. That leaves ${fromCategory} with ${
+    formatMoney(currency, availableMinor - amountMinor)}. Do it?`;
+}
+
+export function keepQuestion(service: string): string {
+  return `Keep ${service} this month? I only write down a yes.`;
+}
+
+export function keptResult(service: string): string {
+  return `${service} stays this month.`;
+}
+
+/** Ends a web chat reply that is a question to approve. */
+export const answerInInbox = "Approve or deny it in the inbox.";
+
 export function describe(change: BudgetChange): string {
   return change.kind === "categorize"
     ? `Filed ${change.purchase} under ${change.toCategory}.`

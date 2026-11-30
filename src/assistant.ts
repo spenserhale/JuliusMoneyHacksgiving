@@ -43,6 +43,7 @@ interface AgentEvent {
 }
 
 const maxCategoryButtons = 6;
+const maxFactCategories = 50;
 const sendDeadlineMs = 90_000;
 const closedLabel = "That one is already settled.";
 const savedLabel = "Wrote it down.";
@@ -106,8 +107,24 @@ export async function rankCategories(
   };
 }
 
+/** What a model would otherwise work out for itself, and get wrong. */
+function standing({ currency, month, categories }: BudgetSnapshot, today: string): string[] {
+  const listed = categories.filter(({ assignable }) => assignable !== false).slice(0, maxFactCategories);
+  if (!listed.length) return [];
+  const over = listed.filter(({ availableMinor }) => availableMinor < 0);
+  const left = listed.reduce((sum, { availableMinor }) => sum + Math.max(0, availableMinor), 0);
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  const daysLeft = new Date(Date.UTC(year, number, 0)).getUTCDate() - Number(today.slice(8));
+  return [
+    ...(today.startsWith(month) ? [daysLeft ? `Days left in ${spokenMonth(month)} after today: ${daysLeft}.` : `Today is the last day of ${spokenMonth(month)}.`] : []),
+    `Over budget: ${over.length ? over.map(({ name, availableMinor }) => `${name} by ${formatMoney(currency, availableMinor)}`).join(", ") : "nothing"}.`,
+    `Left in the ${over.length ? "other " : ""}categories below, added up: ${formatMoney(currency, left)}.`,
+  ];
+}
+
 /** The limited budget projection a chat reply may use. */
-export function chatFacts({ currency, month, categories, transactions }: BudgetSnapshot, today: string, open: Card[]): string {
+export function chatFacts(budget: BudgetSnapshot, today: string, open: Card[]): string {
+  const { currency, month, categories, transactions } = budget;
   const names = new Map(categories.map(({ id, name }) => [id, name]));
   const recent = transactions
     .filter(({ date, outflowMinor }) => date.startsWith(month) && outflowMinor > 0)
@@ -115,7 +132,8 @@ export function chatFacts({ currency, month, categories, transactions }: BudgetS
     .slice(0, 30);
   return [
     `Today is ${spokenDate(today)}, ${today.slice(0, 4)}. Budget month ${spokenMonth(month)}.`,
-    ...categories.filter(({ assignable }) => assignable !== false).slice(0, 50).map(({ name, availableMinor }) =>
+    ...standing(budget, today),
+    ...categories.filter(({ assignable }) => assignable !== false).slice(0, maxFactCategories).map(({ name, availableMinor }) =>
       `Category ${name}: ${formatMoney(currency, availableMinor)} ${availableMinor < 0 ? "over" : "left"}.`),
     ...recent.map(({ date, payee, outflowMinor, categoryId }) =>
       `${spokenDate(date)}: ${formatMoney(currency, outflowMinor)} at ${payee.trim() || "an unknown payee"}, ${

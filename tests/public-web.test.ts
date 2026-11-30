@@ -44,7 +44,7 @@ test("submission and web routes work without creating an owner inbox", () => wit
   expect(delivery.headers.get("Content-Type")).toContain("text/html");
   const story = await delivery.text();
   expect(story).toContain("$22.00 at DoorDash on Nov 25");
-  expect(story).toContain("Pinecone <span>not called</span>");
+  expect(story).toContain("TypeSafe checks it against your categories.");
   expect((await fetch(app.origin + "/stories/reallocation/")).status).toBe(200);
   expect((await fetch(app.origin + "/stories/streaming")).status).toBe(200);
   expect((await fetch(app.origin + "/stories/goals")).status).toBe(200);
@@ -57,7 +57,7 @@ test("submission and web routes work without creating an owner inbox", () => wit
   expect(locked.status).toBe(200);
   expect(gate).toContain('action="/web/login"');
   expect(gate).toContain("Demo password");
-  expect(gate).not.toContain("Movie Club");
+  expect(gate).not.toContain("HBO");
   expect(gate).not.toContain('id="demo-reset"');
   expect(gate).not.toContain('action="/web/chat');
   const cookie = await unlock(app.origin);
@@ -65,7 +65,7 @@ test("submission and web routes work without creating an owner inbox", () => wit
   const web = await response.text();
   expect(response.status).toBe(200);
   expect(web).toContain("Local preview");
-  expect(web).toContain("Movie Club");
+  expect(web).toContain("HBO");
   expect(web).toContain("$18.99 at Juniper Books");
   expect(web).toContain("Live replies are not connected");
   expect(web).toContain('id="demo-reset"');
@@ -95,17 +95,17 @@ test("web questions use the configured voice and register with same-origin valid
     const response = await ask("Where am I over?");
     const html = await response.text();
     expect(response.status).toBe(200);
-    expect(html).toContain("Groceries is USD 23.45 over.");
+    expect(html).toContain("Gas is $38.00 over.");
     expect(html).toContain('action="/web/chat#conversation"');
     expect(html).toContain('id="chat-face" expression="skeptical" idle stylesheet="/face.css"');
     expect(html).toContain('id="chat-face-status"');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.question).toBe("Where am I over?");
-    expect(calls[0]?.facts).toContain("Category Groceries: $23.45 over.");
-    expect(calls[0]?.facts).toContain("Movie Club");
+    expect(calls[0]?.facts).toContain("Category Gas: $38.00 over.");
+    expect(calls[0]?.facts).toContain("HBO");
   }, { beat: async () => undefined, answer: async (question, facts) => {
     calls.push({ question, facts });
-    return "Groceries is USD 23.45 over.";
+    return "Gas is $38.00 over.";
   } });
 });
 
@@ -227,7 +227,7 @@ test("the shared password can be replaced from the environment and each IP gets 
   let calls = 0;
   const app = startPublicDemoServer(readConfig({ PORT: "0" }), {
     password: "  other-pass  ",
-    voice: { beat: async () => undefined, answer: async () => { calls += 1; return "Groceries is USD 23.45 over."; } },
+    voice: { beat: async () => undefined, answer: async () => { calls += 1; return "Gas is $38.00 over."; } },
   });
   try {
     const wrong = await fetch(app.origin + "/web/login", {
@@ -237,7 +237,7 @@ test("the shared password can be replaced from the environment and each IP gets 
     });
     expect(wrong.status).toBe(401);
     expect(wrong.headers.get("set-cookie")).toBeNull();
-    expect(await wrong.text()).not.toContain("Movie Club");
+    expect(await wrong.text()).not.toContain("HBO");
     const foreign = await fetch(app.origin + "/web/login", {
       method: "POST", headers: { Origin: "https://elsewhere.example" },
       body: new URLSearchParams({ password: "other-pass" }),
@@ -312,9 +312,9 @@ test("standalone judge mode uses only the fixture and Sprites Ollama gateway, wi
     expect(new Headers(init?.headers).has("Authorization")).toBe(false);
     const body = JSON.parse(String(init?.body));
     expect(body.model).toBe("clef");
-    expect(body.messages[1]?.content).toContain("Category Groceries: $23.45 over.");
+    expect(body.messages[1]?.content).toContain("Category Gas: $38.00 over.");
     calls += 1;
-    return Response.json({ message: { content: "Groceries is USD 23.45 over." } });
+    return Response.json({ message: { content: "Gas is $38.00 over." } });
   }, { preconnect: fetch.preconnect }));
   try {
     expect(() => publicDemo.startJudgeDemoServer({ ...judgeEnv, JUDGE_PROXY_SECRET: "" })).toThrow("JUDGE_PROXY_SECRET");

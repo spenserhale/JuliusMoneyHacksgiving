@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fixChatUrl, ownerReply, renderNotice, unmatchedAmounts } from "../src/chat-reply";
+import { claimsSaved, fixChatUrl, ownerReply, renderNotice, unmatchedAmounts } from "../src/chat-reply";
 import { renderAssistantContent } from "../src/chat-rich";
 import { readConfig } from "../src/config";
 import { createVoice, type OllamaConfig } from "../src/ollama";
@@ -147,4 +147,36 @@ test("the chat shows a notice and hides it from the model", async () => {
     ollama.stop(true);
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("an answer that sounds like it saved something is corrected while a check-in is open", async () => {
+  for (const claim of ["Kept, Chris.", "HBO stays.", "Got it. That check-in's closed.", "I filed it under Books.", "Moved it. Gas is covered."]) {
+    expect(claimsSaved(claim)).toBeTrue();
+  }
+  for (const plain of ["Mid-series is a reason, Chris. Answer it in the inbox.", "What you trying to do, keep it or watch it?", "Nothing's over. We kept $122.02.", "| HBO | $15.99 | kept |"]) {
+    expect(claimsSaved(plain)).toBeFalse();
+  }
+  const reply = (answer: string, open: number) => ownerReply({
+    voice: { beat: async () => undefined, answer: async () => answer, thread: async () => answer },
+    facts: "HBO renews for $15.99 on Nov 29.", history: [], question: "Keep it.", open,
+  });
+  const corrected = await reply("Kept, Chris. That's $15.99.", 1);
+  expect(corrected).toHaveLength(2);
+  expect(renderNotice(corrected[1]!.text)).toContain("Nothing is saved from this chat. It stays open in the inbox until you answer it there.");
+  expect(await reply("Kept, Chris. That's $15.99.", 0)).toHaveLength(1);
+  expect(await reply("Answer it in the inbox, Chris.", 1)).toHaveLength(1);
+});
+
+test("code works out what is over, what is left, and how long the month has", async () => {
+  const { chatFacts } = await import("../src/assistant");
+  const { sampleMonth: { snapshot, closing } } = await import("../src/public-demo/sample-month");
+  const during = chatFacts(snapshot, "2026-11-25", []);
+  expect(during).toContain("Days left in November after today: 5.");
+  expect(during).toContain("Over budget: Gas by $38.00.");
+  expect(during).toContain("Left in the other categories below, added up: $195.00.");
+  const ended = chatFacts(closing, "2026-11-30", []);
+  expect(ended).toContain("Today is the last day of November.");
+  expect(ended).toContain("Over budget: nothing.");
+  expect(ended).toContain("Left in the categories below, added up: $122.02.");
+  expect(chatFacts(closing, "2026-12-01", [])).not.toContain("last day");
 });

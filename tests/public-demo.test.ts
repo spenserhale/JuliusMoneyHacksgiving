@@ -76,8 +76,24 @@ test("public build emits only static sample assets even with live settings", asy
     for (const [, cues, resting] of html.matchAll(/data-clip data-cues="([^"]+)"[\s\S]*?<julius-face expression="([a-z]+)"/g)) expect(cues!.endsWith(` ${resting}`)).toBe(true);
     for (const line of ["HBO renews for $15.99", "Gas is over by $38.00", "On budget, $122.02 left"]) expect(html).toContain(`<span class="small-label">${line}</span>`);
     expect(html.match(/class="quote-line"[^>]* data-current>/g)).toHaveLength(1);
-    expect(html.match(/role="img" aria-label="[^"]+Julius: Wrote it down\./g)).toHaveLength(4);
-    for (const closer of ["Make enough for lunch.", "Go ahead, finish your stories.", "Now go move it.", "Don't touch it."]) expect(html).toContain(`<p class="clip-julius in-74">Wrote it down. ${closer}</p>`);
+    // The chat saves nothing. A decision ends in the app's own question and its result in the inbox.
+    expect(html).not.toContain("Wrote it down.");
+    const { keepQuestion, keptResult, moveQuestion, describe, answerInInbox } = await import("../src/changes");
+    const { sampleMonth } = await import("../src/public-demo/sample-month");
+    const move = { kind: "move" as const, month: "2026-11", currency: "USD", amountMinor: 3800, fromCategoryId: "fun", fromCategory: "Fun money", toCategoryId: "gas", toCategory: "Gas" };
+    for (const closer of [
+      "Make enough for lunch.", `${keepQuestion("HBO")} ${answerInInbox}`, `${moveQuestion(move, sampleMonth.fun.availableMinor)} ${answerInInbox}`,
+      "6 categories? And none of them over? That's $122.02 worth of still got it, Chris. Where we putting it?",
+    ]) expect(html).toContain(`<p class="clip-julius in-74">${closer}</p>`);
+    for (const result of ["Answer saved.", keptResult("HBO"), describe(move)]) expect(html).toContain(`<i class="clip-check">✓</i> ${result}</span>`);
+    expect(html.match(/ clip-decides"/g)).toHaveLength(3);
+    const { monthEndMoment } = await import("../src/public-demo/moments");
+    expect(monthEndMoment()).toMatchObject({
+      line: "Julius here. Last day of the month. Come see how it ends.",
+      message: "Last day of November, and nothing is over. That's how you finish a month. Don't go celebrating with it.",
+    });
+    expect(html).toContain(`<p class="clip-julius in-20">${monthEndMoment().message}</p>`);
+    expect(html).toContain(`<span>${monthEndMoment().line}</span>`);
     for (const line of ["That's $16.00 worth of doorbell.", "What you trying to do, Chris, watch a show or buy the station?", "Somebody's buying this gas. Which one, Chris?", "Where we putting it?"]) expect(html).toContain(`<p>“${line}”</p>`);
     expect(html).toContain("Julius here. Who left 4 check-ins laying out here? None of this gets cheaper.");
     expect(html).not.toMatch(/<(?:[a-z-]+)[^>]*\sstyle=/i);
@@ -114,12 +130,12 @@ test("public build emits only static sample assets even with live settings", asy
     const reallocation = await readFile(join(output, "story-reallocation.html"), "utf8");
     const streaming = await readFile(join(output, "story-streaming.html"), "utf8");
     expect(delivery).toContain("$22.00 at DoorDash on Nov 25");
-    expect(delivery).toContain("Pinecone <span>not called</span>");
     expect(delivery).toContain("Chicken, rice, and green beans at home is $6.00");
-    expect(delivery).toContain("Gas is over by $38.00 for November.");
+    expect(delivery).toContain("$22.00 at DoorDash on Nov 25 has no category. Who left this one laying out here? What category?");
     expect(reallocation).toContain("Gas is over by $38.00 for November. Last one I see: $52.00 at Route 9 Gas on Nov 21. We got one plan. Where's it coming from?");
     expect(reallocation).toContain("Gas is $38.00 short, Fun money has $60.00 left, and Dining has $45.00 left.");
-    expect(reallocation).toContain("Box and YNAB are not updated.");
+    expect(reallocation).toContain("$38.00 out of Fun money and into Gas. That leaves Fun money with $22.00. Do it?");
+    expect(reallocation).toContain("Approvals are off until an owner turns them on.");
     expect(reallocation).toContain("<li>Acknowledge</li>");
     expect(streaming).toContain("HBO renews for $15.99 on Nov 29");
     expect(streaming).toContain("The live renewal does not read it.");
@@ -129,27 +145,35 @@ test("public build emits only static sample assets even with live settings", asy
     const chat = await readFile(new URL("../src/chat.ts", import.meta.url), "utf8");
     for (const [, prompt] of data.slice(data.indexOf("path-answers")).matchAll(/<li>([^<]+\?)<\/li>/g)) expect(chat).toContain(`"${prompt}"`);
     expect(data).toContain("the chat says so underneath");
-    expect(goals).toContain("1 check-in needs your answer. None of this gets cheaper sitting here.");
+    expect(goals).toContain(monthEndMoment().message);
     const { renderInbox } = await import("../src/inbox-page");
-    const open = { id: "1", kind: "purchase", text: "HBO", status: "open", action: null, rationale: null, category: null } as const;
-    expect(renderInbox([], [open])).toContain("1 check-in needs your answer. None of this gets cheaper sitting here.");
-    expect(await readFile(new URL("../src/assistant.ts", import.meta.url), "utf8")).toContain('"Wrote it down."');
+    const { renderStoryPages } = await import("../src/public-demo/stories");
+    expect(Object.keys(renderStoryPages())).toHaveLength(5);
+    // What the pages say about the inbox: its buttons, and a pleased face once nothing waits.
+    const card = { id: "1", kind: "purchase", text: "HBO", status: "open", action: null, rationale: null, category: null } as const;
+    const inbox = renderInbox([{ id: "2", text: "HBO", keptAt: null } as Parameters<typeof renderInbox>[0][number]], [card]);
+    for (const label of ["Acknowledge", "Chat about this", "Save answer", "Keep this month"]) expect(inbox).toContain(label);
+    expect(inbox).toContain('expression="skeptical"');
+    expect(renderInbox([], [])).toContain('expression="pleased"');
+    expect(streaming).toContain("Julius here. Something renews tomorrow, and you haven't said a word.");
+    expect(streaming).toContain("<li>Keep this month</li><li>Chat about this</li>");
+    for (const page of [delivery, streaming, reallocation, goals]) expect(page).toContain('<span class="technology">TypeSafe</span>');
+    for (const page of [delivery, streaming, reallocation, goals]) expect(page).toContain("Cloudflare Worker");
+    expect(html + delivery + streaming + reallocation + goals + data).not.toMatch(/pinecone/i);
     for (const page of [delivery, streaming, reallocation]) {
       expect(page).toContain("“Julius here. Who left 4 check-ins laying out here? None of this gets cheaper.”");
       expect(page).toContain("Web Push");
       expect(page).toContain("Web chat");
     }
     expect(html + script + delivery + streaming + reallocation + goals + data).not.toMatch(/telegram|decision model/i);
-    expect(goals).toContain("No check-in sends this message yet.");
     expect(goals).toContain("November 30, 2026");
     expect(goals).not.toContain("path-answers");
-    expect(delivery).toContain("<li>Save answer</li><li>Acknowledge</li>");
+    expect(delivery).toContain("<li>Acknowledge</li><li>Chat about this</li><li>Save answer</li>");
     for (const page of [data]) {
       expect(page).toContain("form-action 'none'");
       expect(page).not.toContain("<script");
     }
     for (const page of [delivery, streaming, reallocation, goals]) {
-      expect(page).toContain("Pinecone <span>not called</span>");
       expect(page).toContain("form-action 'none'");
       expect(page).not.toContain("<script");
     }

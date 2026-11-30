@@ -64,7 +64,7 @@ test("the Worker gates fixture check-ins and identifies unavailable live replies
   expect(locked.headers.get("cache-control")).toBe("no-store");
   const gate = await locked.text();
   expect(gate).toContain('action="/web/login"');
-  expect(gate).not.toContain("Movie Club");
+  expect(gate).not.toContain("HBO");
   expect(gate).not.toContain("ask a question");
 
   const accepted = await worker.fetch(login("Hacksgiving"), env);
@@ -78,7 +78,7 @@ test("the Worker gates fixture check-ins and identifies unavailable live replies
   expect(response.headers.get("cache-control")).toBe("no-store");
   const html = await response.text();
   expect(html).toContain("Welcome, Chris.");
-  expect(html).toContain("Movie Club");
+  expect(html).toContain("HBO");
   expect(html).toContain("Juniper Books");
   expect(html).toContain("Live replies are not connected");
   expect(html).toContain('id="demo-reset"');
@@ -86,7 +86,7 @@ test("the Worker gates fixture check-ins and identifies unavailable live replies
   expect(html).not.toContain('action="/web/chat');
 
   const tampered = await worker.fetch(request("/web", { headers: { Cookie: session + "x" } }), env);
-  expect(await tampered.text()).not.toContain("Movie Club");
+  expect(await tampered.text()).not.toContain("HBO");
 });
 
 test("login accepts only a bounded, same-origin password form", async () => {

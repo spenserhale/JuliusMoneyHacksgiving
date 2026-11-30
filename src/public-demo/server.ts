@@ -6,12 +6,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { assistantProviders, chatFacts } from "../assistant";
 import { demoName } from "../demo-person";
-import { createFixtureSource, createRegisterSource, type Register, type RegisterSource } from "../box";
+import { createRegisterSource, type Register, type RegisterSource } from "../box";
 import { readConfig, type Config } from "../config";
 import { createVoice, isGrounded, type OllamaConfig, type Voice } from "../ollama";
 import { renewalPromptText, renewalWindowDays } from "../renewal-copy";
 import { buildPublicDemo } from "./build";
 import { formType, maxFormBytes, proxyAddressHeader, proxySecretHeader, validProxySecret, visitorAddress } from "./proxy";
+import { sampleRegister } from "./sample-month";
 import { storyRoutes } from "./story-routes";
 import { renderWebDemo, renderWebGate, type WebDemoState } from "./web-page";
 
@@ -110,7 +111,7 @@ function chatQuota(path = ":memory:") {
   return { admit: admit.immediate, close: () => db.close() };
 }
 
-/** The judge service only uses the bundled fixture and its authorized Ollama connector. */
+/** The judge service only uses the bundled sample month and its authorized Ollama connector. */
 export function startJudgeDemoServer(env: Record<string, string | undefined>) {
   if (!validProxySecret(env.JUDGE_PROXY_SECRET)) {
     throw new Error("Set JUDGE_PROXY_SECRET to 32–256 URL-safe characters.");
@@ -141,7 +142,10 @@ export function startPublicDemoServer(config: Config | JudgeConfig, options: Pub
     throw new Error("Proxy mode requires JUDGE_PROXY_SECRET and a canonical HTTPS demo origin.");
   }
   const proxyDigest = proxySecret ? digest(proxySecret) : undefined;
-  const source = isJudge ? createFixtureSource() : options.source ?? createRegisterSource(config);
+  // The judge demo, and a local copy with no register of its own, use the month the homepage tells.
+  const bundled = config.mode === "local" && !config.registerPath && !config.budgetPath;
+  const sample = { readRegister: async (): Promise<Register> => sampleRegister };
+  const source = isJudge ? sample : options.source ?? (bundled ? sample : createRegisterSource(config));
   // Everyone at /web is Chris, whoever runs the server.
   const providers = isJudge
     ? { voice: createVoice(config.ollama, undefined, demoName), judge: undefined }

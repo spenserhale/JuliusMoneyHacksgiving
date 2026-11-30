@@ -42,11 +42,12 @@ function renderStory(story: Story, clip: Clip, waiting: number): string {
   </section>`;
 }
 
-/** What he says in the hero, and what his face does with it. Each line is one or two sentences of his clip's prompt. */
+/** What he says in the hero, and what his face does with it. Each line is one or two sentences he says in its clip. */
 function heroLines(clips: ReturnType<typeof createClips>, { subscriptions, reallocation, goals }: ReturnType<typeof createSavingsDemo>) {
   const sentences = (id: StoryId) => {
-    const all = clips[id].prompt?.split(/(?<=[.?!]) /) ?? [];
-    if (!all.at(-1)?.endsWith("?")) throw new Error(`The ${id} prompt must end with its question.`);
+    // On budget, he asks after the month-end message.
+    const all = (id === "goals" ? goals.text : clips[id].prompt)?.split(/(?<=[.?!]) /) ?? [];
+    if (!all.at(-1)?.endsWith("?")) throw new Error(`The ${id} line must end with its question.`);
     return all;
   };
   const question = (id: StoryId) => sentences(id).at(-1)!;
@@ -83,19 +84,19 @@ export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): st
       title: "Two subscriptions. One question.",
       explanation: `A renewal doesn’t arrive alone. Julius sees the Netflix payment already in the register and asks ${demoName} what the next HBO charge is buying.`,
       outcomeLabel: "Combined monthly cost", outcome: subscriptions.total,
-      outcomeNote: `HBO plus the ${subscriptions.rows[0]!.amount} already paid to Netflix. ${demoName} gives a reason, and Julius takes it.`,
+      outcomeNote: `HBO plus the ${subscriptions.rows[0]!.amount} already paid to Netflix. ${demoName} approves keeping it, and only then does Julius write it down.`,
     },
     {
       id: "reallocation", scenario: "reallocation", number: "03", label: "The category that ran over",
       title: "Gas ran over. Something else gives.",
       explanation: `The car took ${reallocation.over.spent} of a ${reallocation.over.plan} gas budget. That money comes from somewhere. Julius looks for spending that can wait, shows what is left there, and asks ${demoName} to pick.`,
       outcomeLabel: `${reallocation.chosen.name} after covering gas`, outcome: reallocation.chosen.remaining,
-      outcomeNote: `Gas is covered, and the month’s total plan stays the same. Julius cannot move the ${reallocation.over.amount}. ${demoName} does.`,
+      outcomeNote: `Gas is covered, and the month’s total plan stays the same. Julius asks to move the ${reallocation.over.amount}, and nothing moves until ${demoName} approves.`,
     },
     {
       id: "goals", scenario: "goals", number: "04", label: "The month that held",
       title: "On budget. He noticed that, too.",
-      explanation: `Gas got covered, HBO renewed, and nothing finished below zero. Julius drops the frown, counts what is left, and asks ${demoName} where it goes next.`,
+      explanation: `Gas got covered, HBO renewed, and nothing finished below zero. Julius says so before the month ends, drops the frown, and asks ${demoName} where the rest goes.`,
       outcomeLabel: `Left at the end of ${goals.month}`, outcome: goals.total,
       outcomeNote: `All ${goals.count} categories at zero or better, after the choices above and the HBO renewal. Assumes nothing else was bought.`,
       caption: `${demoName} kept it. That’s the face for it.`,
@@ -106,7 +107,7 @@ export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): st
       explanation: `${demoName} asks what is left. Julius answers with a table, a chart, and the charges worth a second look, all from the register he already reads.`,
       outcomeLabel: `${data.over.name}, over budget`, outcome: data.over.amount,
       outcomeNote: "The one copper bar. Everything in green still has money in it.",
-      caption: "He copies the amounts. He does not do math on them.",
+      caption: "He copies the amounts. The chat flags one the register does not have.",
     },
   ];
 
@@ -169,9 +170,9 @@ export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): st
       <div class="wrap">
         <div class="how-intro"><p class="kicker">The app behind the attitude</p><h2 id="how-title">He reads. He asks.<br>You decide.</h2><p>Julius checks the register, catches spending that needs a second look, and starts a conversation. Your money still answers to you.</p></div>
         <ol class="how-steps">
-          <li><span class="step-marker">01</span><h3>The register is in Box.</h3><p>Purchases, categories, and renewal notices give Julius the facts to work from.</p><span class="technology">Box</span></li>
-          <li><span class="step-marker">02</span><h3>He shows up to check.</h3><p>A scheduled wake on a Sprite checks what’s new and what’s coming due. TypeSafe suggests a category from your own budget’s list, and you approve it.</p><span class="technology">Fly.io Sprites + TypeSafe</span></li>
-          <li><span class="step-marker">03</span><h3>You hear from Julius.</h3><p>A push notification says something is waiting. Ask about it in the web chat, where Ollama gives him his voice.</p><span class="technology">Web Push + Ollama</span></li>
+          <li><span class="step-marker">01</span><h3>The budget is in Box or YNAB.</h3><p>Purchases, categories, and renewal notices give Julius the facts to work from.</p><span class="technology">Box or YNAB</span></li>
+          <li><span class="step-marker">02</span><h3>He shows up to check.</h3><p>A Cloudflare Worker wakes his Sprite every hour, morning to night, to see what’s new and what’s coming due. TypeSafe checks each charge with no category against your own budget’s list, and you approve it.</p><span class="technology">Cloudflare + Fly.io Sprites + TypeSafe</span></li>
+          <li><span class="step-marker">03</span><h3>You hear from Julius.</h3><p>A push notification says something is waiting. Ask about it in the web chat, where Ollama gives him his voice. With approvals on, he asks before he changes anything.</p><span class="technology">Web Push + Ollama</span></li>
         </ol>
       </div>
     </section>
@@ -184,7 +185,7 @@ export function renderPublicDemo(demo: ReturnType<typeof createSavingsDemo>): st
           <article class="try-option hosted-option">
             <p class="small-label">No setup needed</p>
             <h3>Try in your browser.</h3>
-            <p>Sign in as ${demoName}, review the spending, and try a renewal or budget check-in. Your choices stay in this browser.</p>
+            <p>Sign in as ${demoName}, in the same month as these stories. Ask about the spending and try a check-in. Your choices stay in this browser.</p>
             <a class="button-link" href="${judgeOrigin}/web">Try the web demo <span aria-hidden="true">↗</span></a>
             <span class="option-footnote">Runs on the hosted demo account.</span>
           </article>
