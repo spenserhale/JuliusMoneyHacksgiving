@@ -23,7 +23,7 @@ export interface NewCharge {
 export interface DemoData {
   builtIn: boolean;
   status(): Promise<DemoStatus>;
-  /** Fills the plan, or puts every sample charge back the way it started. Returns how many could not be put back. */
+  /** Fills the plan, or puts every sample charge and assigned amount back. Returns how many could not be put back. */
   restore(): Promise<number>;
   add(charge: NewCharge): Promise<void>;
   close?(): void;
@@ -36,6 +36,7 @@ type Row = Record<string, unknown>;
 interface Account { id: string; name: string; type: string; transfer_payee_id: string | null; deleted: boolean }
 interface Transaction {
   id: string; import_id: string | null; amount: number; category_id: string | null; approved: boolean; deleted: boolean;
+  account_id: string; date: string; payee_name: string | null;
 }
 interface Group { id: string; name: string; internal: boolean; deleted: boolean; categories: (Row & { id: string; name: string })[] }
 
@@ -77,11 +78,43 @@ export function sampleCharges(today: string) {
   });
 }
 
+function nextMonth(month: string): string {
+  const date = new Date(`${month}T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * What the sample budget assigns, as YNAB month to fixture category to cents. A past month gets what its charges
+ * will need once they are filed, in whole dollars. The demo's month gets the same round amounts every time, so a
+ * category can come up short. When the real calendar has moved one month on, that month is funded too.
+ */
+export function sampleBudget(today: string, realToday: string): Map<string, Map<string, number>> {
+  const current = `${today.slice(0, 7)}-01`;
+  const months = new Map<string, Map<string, number>>();
+  for (const { date, payee, amount, categoryId } of sampleCharges(today)) {
+    const category = categoryId ?? (plan.payees as Record<string, string>)[payee];
+    if (amount >= 0 || !category || !(category in plan.monthly)) continue;
+    const month = `${date.slice(0, 7)}-01`;
+    const spent = months.get(month) ?? new Map<string, number>();
+    months.set(month, spent.set(category, (spent.get(category) ?? 0) - amount / 10));
+  }
+  const first = [...months.keys()].sort()[0] ?? current;
+  const last = `${realToday.slice(0, 7)}-01` === nextMonth(current) ? nextMonth(current) : current;
+  const budget = new Map<string, Map<string, number>>();
+  for (let month = first; month <= last; month = nextMonth(month)) {
+    budget.set(month, new Map(Object.entries(plan.monthly).map(([category, cents]) =>
+      [category, month < current ? Math.ceil((months.get(month)?.get(category) ?? 0) / 100) * 100 : cents])));
+  }
+  return budget;
+}
+
 export function createDemoData(
   config: CatchUpConfig, statePath: string, today: () => string,
   send: (url: string, init: RequestInit) => Promise<Response> = globalThis.fetch,
+  realToday: () => string = () => new Date().toISOString().slice(0, 10),
 ): DemoData {
-  return config.demo ? builtInDemo(statePath) : ynabDemo(config, today, send);
+  return config.demo ? builtInDemo(statePath) : ynabDemo(config, today, send, realToday);
 }
 
 function builtInDemo(statePath: string): DemoData {
@@ -107,6 +140,7 @@ function ynabDemo(
   { planId, token, connectionId, writePlanId }: Extract<CatchUpConfig, { demo: false }>,
   today: () => string,
   send: (url: string, init: RequestInit) => Promise<Response>,
+  realToday: () => string,
 ): DemoData {
   const origin = connectionId ? `https://api.sprites.dev/v1/gateway/custom_api/${connectionId}` : "https://api.ynab.com";
   const writable = writePlanId !== undefined && writePlanId.toLowerCase() === planId.toLowerCase();
@@ -166,6 +200,35 @@ function ynabDemo(
     return ids;
   }
 
+  /** Assigns the sample budget, sending only the amounts that differ. Returns how many YNAB did not keep. */
+  async function restoreBudget(ids: Map<string, string>, checking: Account): Promise<number> {
+    const budget = sampleBudget(today(), realToday());
+    // The opening money has to arrive before the first month that spends it.
+    const first = [...budget.keys()][0]!;
+    const opening = (await transactions()).find(({ account_id, payee_name, date }) =>
+      account_id === checking.id && payee_name === "Starting Balance" && date > first);
+    if (opening) await call("PATCH", "/transactions", { transactions: [{ id: opening.id, date: first, approved: opening.approved }] });
+
+    let wrong = 0;
+    for (const [month, amounts] of budget) {
+      // Two fixture categories can share one category in a new YNAB plan.
+      const targets = new Map<string, number>();
+      for (const [key, cents] of amounts) {
+        const id = ids.get(key)!;
+        targets.set(id, (targets.get(id) ?? 0) + cents * 10);
+      }
+      const differing = async () => {
+        const { categories } = (await call("GET", `/months/${month}`)).month as { categories: { id: string; budgeted: number }[] };
+        const held = new Map(categories.map(({ id, budgeted }) => [id, budgeted]));
+        return [...targets].filter(([id, amount]) => (held.get(id) ?? 0) !== amount);
+      };
+      const changes = await differing();
+      for (const [id, budgeted] of changes) await call("PATCH", `/months/${month}/categories/${id}`, { category: { budgeted } });
+      if (changes.length) wrong += (await differing()).length;
+    }
+    return wrong;
+  }
+
   return {
     builtIn: false,
     async status() {
@@ -210,9 +273,9 @@ function ynabDemo(
         });
       };
       const changes = await wrong();
-      if (!changes.length) return 0;
-      await call("PATCH", "/transactions", { transactions: changes });
-      return (await wrong()).length;
+      if (changes.length) await call("PATCH", "/transactions", { transactions: changes });
+      const unfiled = changes.length ? (await wrong()).length : 0;
+      return unfiled + await restoreBudget(ids, account("checking"));
     },
     async add({ payee, cents, date, categoryId }) {
       const visa = (await requireDemoPlan()).accounts.find(({ name }) => name === sampleAccounts.visa!.name);

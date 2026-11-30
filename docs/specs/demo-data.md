@@ -11,10 +11,12 @@ A connected plan is empty when it has no account and no transaction. It is fille
 
 Filling an empty plan needs the box that says nobody budgets with it. Julius adds the accounts, finds each category by name, makes the missing ones in a group named Life, and adds the fictional charges. Dates move so that November 25, 2026 in the fixture lands on today. Each charge carries an import id, so a repeat adds nothing twice, and a fill that stopped halfway is finished by the next press.
 
-Starting over puts the category and approval of every sample charge back, removes charges added on the page, and forgets catch-up answers for that plan. A charge typed into YNAB by hand stays. A sample charge that was split in YNAB cannot be put back, and the page says so.
+Filling also assigns money. The demo's month gets fixed round amounts. Each earlier month gets what its sample charges need once they are filed, in whole dollars. The opening balance moves to the first of those months, so no month assigns money that has not arrived. Utilities starts short, and Groceries comes up short once catch-up files every charge. When the real calendar is one month past the demo's date, that month is funded too. Later months start at zero.
+
+Starting over puts the category and approval of every sample charge and the assigned amount of every sample category back, removes charges added on the page, and forgets catch-up answers for that plan. A charge typed into YNAB by hand stays, and so does money assigned to a category Julius does not use. A sample charge that was split in YNAB cannot be put back, and the page says so.
 
 An added charge is unapproved. Its category, when chosen, stands for YNAB's guess. "Skip to tomorrow" moves the day for catch-up only. "Send today's alert" sends what a wake would, at any hour.
 
 ## Acceptance
 
-`tests/demo-data.test.ts` covers a plan with other accounts, read-only mode, filling, repeating, a stopped fill, starting over, moved dates, a double press, and the page. On 2026-11-30 adding, answering, skipping, and starting over ran against a YNAB trial plan, which returned to the state it started in. Filling an empty plan ran against a fake. The trial plan was filled by a script that sent the same requests.
+`tests/demo-data.test.ts` covers a plan with other accounts, read-only mode, filling, repeating, a stopped fill, starting over, moved dates, assigned amounts, a double press, and the page. On 2026-11-30 adding, answering, skipping, and starting over ran against a YNAB trial plan, which returned to the state it started in. Filling an empty plan ran against a fake. The trial plan was filled by a script that sent the same requests. Assigning the sample budget ran there the same day through the page. The built-in plan has no budget screen, so it assigns nothing.
