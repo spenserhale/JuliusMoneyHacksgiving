@@ -255,7 +255,7 @@ Chat reads the edition's configured register and gives the selected provider a l
 
 ## Private Sprite demo
 
-The native Sprite partner demo runs the owner's Box workflow. These steps host the web inbox on a separate private Sprite. The setup command's legacy default Sprite is `julius-demo`. The production `julius-hacksgiving` Sprite is dedicated to judge chat, and `julius-personal` belongs to the Personal edition.
+The native Sprite partner demo runs the owner's Box workflow. These steps host the web inbox on a separate private Sprite. The setup command's legacy default Sprite is `julius-demo`. The production `julius-hacksgiving` Sprite belongs to the public demo. Use a different one.
 
 Use a single-owner Sprites organization and a dedicated Sprite for the demo. Upload [the fictional register](fixtures/accounts.json) to a fictional Box account. Add Box in the Sprites Connectors dashboard, grant your demo Sprite access, and copy the connector ID and the numeric Box file ID. [Box setup](docs/box.md) · [Fly.io Box connector](https://fly.io/sprites/ecosystem/#use-sprites-with-box)
 
