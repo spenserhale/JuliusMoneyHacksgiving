@@ -2,8 +2,28 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const brandDir = join(import.meta.dir, "public-demo", "brand");
+const rigDir = join(brandDir, "rig");
 let cachedIcon: Uint8Array | undefined;
 let cachedFavicon: Uint8Array | undefined;
+const cachedRig = new Map<string, string>();
+
+export type RigAssetName = "julius-face.js" | "rig-core.js" | "traced-base.js" | "julius-face.css";
+
+const rigAssetTypes: Record<RigAssetName, string> = {
+  "julius-face.js": "application/javascript; charset=utf-8",
+  "rig-core.js": "application/javascript; charset=utf-8",
+  "traced-base.js": "application/javascript; charset=utf-8",
+  "julius-face.css": "text/css; charset=utf-8",
+};
+
+export function rigAsset(name: RigAssetName): { body: string; contentType: string } {
+  let body = cachedRig.get(name);
+  if (body === undefined) {
+    body = readFileSync(join(rigDir, name), "utf8");
+    cachedRig.set(name, body);
+  }
+  return { body, contentType: rigAssetTypes[name] };
+}
 
 export function brandAsset(kind: "icon" | "favicon"): Uint8Array {
   if (kind === "icon") {
@@ -353,5 +373,229 @@ export const devReloadJs = `
       window.location.reload();
     }
   };
+})();
+`.trimStart();
+
+export const chatUiJs = `
+import "/rig/julius-face.js";
+
+(() => {
+  const root = document.querySelector("[data-chat-root]");
+  if (!root) return;
+
+  const faces = () => Array.from(document.querySelectorAll("julius-face"));
+  const moodLabels = () => Array.from(document.querySelectorAll("[data-mood-label]"));
+  const viewport = document.querySelector("[data-slot='message-scroller-viewport']");
+  const scrollerContent = document.querySelector("[data-slot='message-scroller-content']");
+  const form = root.querySelector("form[data-chat-form]");
+  const textarea = form ? form.querySelector("textarea[name='message']") : null;
+  const submitBtn = form ? form.querySelector("button[type='submit']") : null;
+  const charCount = root.querySelector("[data-char-count]");
+
+  const defaultMood = root.dataset.empty === "true" ? "welcome" : "skeptical";
+  const defaultCopy = root.dataset.empty === "true"
+    ? "Ready when you are"
+    : "Keeping an eye on the ledger";
+  let submitting = false;
+  let idleTimer = 0;
+
+  const setMood = (expression, label, duration = 360) => {
+    root.dataset.mood = expression;
+    for (const face of faces()) {
+      if (typeof face.setExpression === "function") {
+        face.setExpression(expression, { duration });
+      } else {
+        face.setAttribute("expression", expression);
+      }
+    }
+    if (label) {
+      for (const el of moodLabels()) el.textContent = label;
+    }
+  };
+
+  const scrollToEnd = (smooth = false) => {
+    if (!viewport) return;
+    viewport.scrollTo({
+      top: viewport.scrollHeight,
+      behavior: smooth ? "smooth" : "auto",
+    });
+  };
+
+  scrollToEnd(false);
+
+  // Interactive click on Julius's face cycles expressions with a bounce.
+  const cycleOrder = ["skeptical", "thinking", "pleased", "welcome"];
+  const cycleLabels = {
+    skeptical: "Skeptical of that receipt",
+    thinking: "Running the numbers…",
+    pleased: "Now that's under budget",
+    welcome: "Ready when you are",
+  };
+  for (const face of faces()) {
+    face.style.cursor = "pointer";
+    face.title = "Click Julius to change expression";
+    face.addEventListener("click", () => {
+      if (submitting) return;
+      clearTimeout(idleTimer);
+      const current = face.getAttribute("expression") || defaultMood;
+      const next = cycleOrder[(cycleOrder.indexOf(current) + 1) % cycleOrder.length];
+      setMood(next, cycleLabels[next], 320);
+      if (typeof face.blink === "function") face.blink();
+      face.classList.remove("face-pop");
+      void face.offsetWidth;
+      face.classList.add("face-pop");
+    });
+  }
+
+  // Auto-resize textarea cleanly without awkward manual resize boxes.
+  const resizeTextarea = () => {
+    if (!textarea) return;
+    textarea.style.height = "auto";
+    textarea.style.height = Math.min(textarea.scrollHeight, 160) + "px";
+    if (charCount) {
+      const len = textarea.value.length;
+      charCount.textContent = len > 700 ? len + " / 1000" : "";
+    }
+  };
+
+  if (textarea) {
+    resizeTextarea();
+
+    textarea.addEventListener("focus", () => {
+      if (submitting) return;
+      root.dataset.focused = "true";
+      if (!textarea.value.trim()) {
+        setMood("welcome", "Ask away…", 340);
+        for (const face of faces()) {
+          if (typeof face.blink === "function") face.blink();
+        }
+      }
+    });
+
+    textarea.addEventListener("blur", () => {
+      root.dataset.focused = "false";
+      if (submitting) return;
+      if (!textarea.value.trim()) {
+        root.dataset.typing = "false";
+        setMood(defaultMood, defaultCopy, 440);
+      }
+    });
+
+    textarea.addEventListener("input", () => {
+      resizeTextarea();
+      if (submitting) return;
+      clearTimeout(idleTimer);
+      const hasText = textarea.value.trim().length > 0;
+      root.dataset.typing = hasText ? "true" : "false";
+      if (hasText) {
+        setMood("thinking", "Thinking…", 260);
+        idleTimer = window.setTimeout(() => {
+          if (!submitting && textarea.value.trim().length > 0) {
+            setMood("thinking", "Waiting for your question…", 360);
+          }
+        }, 2200);
+      } else {
+        setMood("welcome", "Ask away…", 320);
+      }
+    });
+
+    // Enter sends, Shift+Enter inserts a newline.
+    textarea.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        if (textarea.value.trim() && form && !submitting) {
+          form.requestSubmit();
+        }
+      }
+    });
+  }
+
+  // Prompt starter chips fill the input and immediately trigger Julius's thinking face.
+  for (const chip of document.querySelectorAll("[data-prompt-chip]")) {
+    chip.addEventListener("click", () => {
+      if (!textarea || submitting) return;
+      const text = chip.getAttribute("data-prompt-chip") || "";
+      textarea.value = text;
+      textarea.focus();
+      textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  }
+
+  // Slide-out drawer toggle (used in Variation 1).
+  const drawer = document.querySelector("[data-drawer]");
+  const toggleDrawer = (open) => {
+    if (!drawer) return;
+    drawer.dataset.open = open ? "true" : "false";
+    drawer.setAttribute("aria-hidden", open ? "false" : "true");
+    for (const btn of document.querySelectorAll("[data-drawer-toggle]")) {
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+    }
+  };
+  for (const btn of document.querySelectorAll("[data-drawer-toggle]")) {
+    btn.addEventListener("click", () => toggleDrawer(drawer?.dataset.open !== "true"));
+  }
+  for (const btn of document.querySelectorAll("[data-drawer-close]")) {
+    btn.addEventListener("click", () => toggleDrawer(false));
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && drawer?.dataset.open === "true") toggleDrawer(false);
+  });
+
+  // Optimistic thinking state while waiting for Ollama + Clef to answer.
+  if (form && textarea) {
+    form.addEventListener("submit", (event) => {
+      const text = textarea.value.trim();
+      if (!text || submitting) {
+        if (!text) event.preventDefault();
+        return;
+      }
+      submitting = true;
+      clearTimeout(idleTimer);
+      root.dataset.submitting = "true";
+      root.dataset.typing = "true";
+      setMood("thinking", "Checking the register…", 220);
+
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.dataset.loading = "true";
+      }
+
+      if (scrollerContent) {
+        const empty = scrollerContent.querySelector(".empty, [data-empty-state]");
+        if (empty) empty.remove();
+
+        const userRow = document.createElement("article");
+        userRow.className = "msg-enter";
+        userRow.dataset.slot = "message";
+        userRow.dataset.align = "end";
+        const userContent = document.createElement("div");
+        userContent.dataset.slot = "message-content";
+        const userBubble = document.createElement("div");
+        userBubble.dataset.slot = "bubble";
+        userBubble.dataset.variant = "muted";
+        const userP = document.createElement("p");
+        userP.dataset.slot = "bubble-content";
+        userP.textContent = text;
+        userBubble.appendChild(userP);
+        userContent.appendChild(userBubble);
+        userRow.appendChild(userContent);
+        scrollerContent.appendChild(userRow);
+
+        const thinkingRow = document.createElement("article");
+        thinkingRow.className = "msg-enter thinking-row";
+        thinkingRow.dataset.slot = "message";
+        thinkingRow.dataset.align = "start";
+        thinkingRow.innerHTML =
+          '<div data-slot="message-content">' +
+          '<p class="who">Julius</p>' +
+          '<div data-slot="bubble" class="thinking-bubble">' +
+          '<span class="thinking-dots" aria-label="Julius is thinking"><i></i><i></i><i></i></span>' +
+          '<span class="thinking-copy">Checking the ledger…</span>' +
+          '</div></div>';
+        scrollerContent.appendChild(thinkingRow);
+        scrollToEnd(true);
+      }
+    });
+  }
 })();
 `.trimStart();

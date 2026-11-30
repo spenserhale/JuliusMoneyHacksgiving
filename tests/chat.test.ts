@@ -297,3 +297,47 @@ test("local dev auto-connects to Qwen 27B for brain and Clef for decision when i
   expect(readConfig(downEnv).ollama).toBeUndefined();
   expect(readConfig(downEnv).typesafe).toBeUndefined();
 });
+
+test("chat variations 1, 2, and 3 render the animated Julius face rig and post back to their own route", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-chat-variants-"));
+  const app = startServer(readConfig({ PORT: "0", STATE_DB: join(directory, "inbox.sqlite") }));
+  try {
+    // Rig assets and interactive UI script serve cleanly.
+    for (const path of ["/chat-ui.js", "/rig/julius-face.js", "/rig/rig-core.js", "/rig/traced-base.js", "/rig/julius-face.css"]) {
+      const res = await fetch(`${app.origin}${path}`);
+      expect(res.status).toBe(200);
+    }
+
+    // Both /chat-1..3 and /chat1..3 aliases render distinct variants with <julius-face>.
+    for (const n of [1, 2, 3]) {
+      const dash = await fetch(`${app.origin}/chat-${n}`);
+      expect(dash.status).toBe(200);
+      const html = await dash.text();
+      expect(html).toContain(`data-variant="${n}"`);
+      expect(html).toContain("<julius-face");
+      expect(html).toContain('src="/chat-ui.js"');
+      expect(html).toContain(`action="/chat-${n}"`);
+
+      const alias = await fetch(`${app.origin}/chat${n}`);
+      expect(alias.status).toBe(200);
+      expect(await alias.text()).toContain(`data-variant="${n}"`);
+    }
+
+    // Posting on /chat-2 redirects back to /chat-2#end and preserves the message.
+    const opened = await fetch(`${app.origin}/chat-2`);
+    const cookie = opened.headers.get("Set-Cookie")!.split(";")[0]!;
+    const posted = await fetch(`${app.origin}/chat-2`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { Origin: app.origin, Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ message: "How is Dining?" }),
+    });
+    expect(posted.status).toBe(303);
+    expect(posted.headers.get("Location")).toBe("/chat-2#end");
+    const after = await (await fetch(`${app.origin}/chat-2`, { headers: { Cookie: cookie } })).text();
+    expect(after).toContain("How is Dining?");
+  } finally {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

@@ -7,13 +7,17 @@ import { createRegisterSource, type Register, type RegisterSource } from "./box"
 import {
   ChatLog, chatCookie, chatSession, connectionLabel, ownerReply, readChatPost, renderChat,
 } from "./chat";
+import { renderChatVariant, type ChatVariant } from "./chat-variants";
 import { localOllamaURL, readConfig, type Config } from "./config";
 import type { Fetch } from "./http";
 import { Inbox, type BudgetReply } from "./inbox";
 import { discoverLocalModels } from "./ollama";
 import { renderInbox } from "./page";
 import { createWebPushReachout, PushStore, validatePushSubscription } from "./push";
-import { brandAsset, devReloadJs, manifestJson, pushClientJs, serviceWorkerJs } from "./pwa";
+import {
+  brandAsset, chatUiJs, devReloadJs, manifestJson, pushClientJs, rigAsset, serviceWorkerJs,
+  type RigAssetName,
+} from "./pwa";
 import { createReachout, type Reachout } from "./reachout";
 import { renewalPromptText, renewalWindowDays } from "./renewal-copy";
 import { pollUpdates, type TelegramUpdate } from "./telegram";
@@ -22,7 +26,7 @@ const personId = "owner";
 
 const responseHeaders = {
   "Cache-Control": "no-store",
-  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; manifest-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
 };
@@ -174,10 +178,19 @@ export function startServer(
     return chatSession(request.headers.get("Cookie")) ?? randomUUID();
   }
 
-  function chatPage(session: string, origin: string, status: number, error?: string, draft?: string, requestUrl?: string): Response {
+  function chatPage(
+    session: string,
+    origin: string,
+    status: number,
+    error?: string,
+    draft?: string,
+    requestUrl?: string,
+    variant?: ChatVariant,
+    actionPath = "/chat",
+  ): Response {
     const requested = requestUrl ? new URL(requestUrl).searchParams.get("thread") : null;
     const active = requested && chat.isTelegram(requested) ? requested : session;
-    return textResponse(renderChat({
+    const shared = {
       messages: chat.list(active),
       threads: chat.threadsFor(session),
       activeId: active,
@@ -186,17 +199,21 @@ export function startServer(
       error,
       readOnly: active !== session,
       ...pageOptions,
-    }), status, {
+    };
+    const html = variant
+      ? renderChatVariant({ ...shared, variant, actionPath })
+      : renderChat(shared);
+    return textResponse(html, status, {
       "Content-Type": "text/html; charset=utf-8",
       "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
     });
   }
 
-  async function postChat(request: Request, origin: string): Promise<Response> {
+  async function postChat(request: Request, origin: string, variant?: ChatVariant, actionPath = "/chat"): Promise<Response> {
     if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
     const session = browserSession(request);
     const parsed = await readChatPost(request);
-    if ("error" in parsed) return chatPage(session, origin, 400, parsed.error, parsed.draft);
+    if ("error" in parsed) return chatPage(session, origin, 400, parsed.error, parsed.draft, undefined, variant, actionPath);
 
     const earlier = chat.list(session);
     chat.append(session, "user", parsed.message);
@@ -216,7 +233,7 @@ export function startServer(
     });
     chat.append(session, "assistant", reply);
     return textResponse("", 303, {
-      Location: "/chat#end",
+      Location: `${actionPath}#end`,
       "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
     });
   }
@@ -300,6 +317,18 @@ export function startServer(
         if (url.pathname === "/push-client.js") {
           if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
           return textResponse(pushClientJs, 200, { "Content-Type": "application/javascript; charset=utf-8" });
+        }
+
+        if (url.pathname === "/chat-ui.js") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return textResponse(chatUiJs, 200, { "Content-Type": "application/javascript; charset=utf-8" });
+        }
+
+        const rigMatch = url.pathname.match(/^\/rig\/(julius-face\.js|rig-core\.js|traced-base\.js|julius-face\.css)$/);
+        if (rigMatch) {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          const asset = rigAsset(rigMatch[1] as RigAssetName);
+          return textResponse(asset.body, 200, { "Content-Type": asset.contentType });
         }
 
         if (devReload && url.pathname === "/dev-reload.js") {
@@ -467,6 +496,18 @@ export function startServer(
           if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
           listener.timeout(request, 120);
           return postChat(request, origin);
+        }
+
+        const chatVariantMatch = url.pathname.match(/^\/chat-?([123])$/);
+        if (chatVariantMatch) {
+          const variant = Number(chatVariantMatch[1]) as ChatVariant;
+          const canonicalPath = `/chat-${variant}`;
+          if (request.method === "GET") {
+            return chatPage(browserSession(request), origin, 200, undefined, undefined, request.url, variant, canonicalPath);
+          }
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
+          listener.timeout(request, 120);
+          return postChat(request, origin, variant, canonicalPath);
         }
 
         const budgetReply = url.pathname.match(/^\/budget\/([a-f\d-]{36})$/);

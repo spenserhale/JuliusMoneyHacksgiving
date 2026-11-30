@@ -1,0 +1,15 @@
+# Julius face rig
+
+Vendored from the shared workspace's `branding/julius-svg-rig/`. Keep these runtime files together so a standalone checkout can build without the parent workspace.
+
+- `julius-face.js`: custom element, animation and reduced-motion handling.
+- `rig-core.js`: expression geometry and interpolation.
+- `traced-base.js`: generated vector contours from the approved logo.
+- `julius-face.css`: external shadow stylesheet for the site's strict `style-src 'self'` policy.
+- `julius-face.d.ts`: browser-facing types for TypeScript callers.
+
+The hero and chat use skeptical with idle blinks. Chat switches to thinking on a valid native form submission, then the server-rendered response starts skeptical again. Welcome and pleased remain unused by these pages.
+
+The existing image is light-DOM fallback if the module cannot load; the custom element's shadow tree replaces its rendering when ready. Layout space is reserved before either loads. No separate image-swap loader is needed.
+
+The rig is bundled into `landing.js` and `demo.js`; only `face.css` is copied as a separate stylesheet. After refreshing from the shared rig, keep the stylesheet attribute and declaration compatible, rebuild the public demo, run the tests, and check real browser submissions under the unchanged CSP.
