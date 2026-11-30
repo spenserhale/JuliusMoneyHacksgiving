@@ -6,15 +6,17 @@ import { createYnabBudgetSource, createYnabRenewalSource } from "@julius-money/y
 import type { Config } from "./config";
 import { demoRegister } from "./demo-household";
 import { parseRegister, type Register } from "./register";
+import { createDeltaFetch } from "./ynab-delta";
 
 export type { Register } from "./register";
 
-export function createRegisterSource(config: Config): RegisterSource {
+/** `deltaPath` is the database that keeps YNAB's purchases between reads. Without it each read is complete. */
+export function createRegisterSource(config: Config, deltaPath?: string): RegisterSource {
   const fetchFile = (url: string, init: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
   if (config.mode === "sprite" && config.demoHousehold) {
     return withRenewals("demo-household", async () => demoRegister(config.today()));
   }
-  const budget = budgetSource(config, fetchFile);
+  const budget = budgetSource(config, fetchFile, deltaPath);
   if (config.mode === "sprite" && !config.box) return planSource(config, budget, fetchFile);
   const register = config.mode === "local"
     ? createFixtureSource({ path: config.registerPath })
@@ -42,13 +44,14 @@ function planSource(
   }));
 }
 
-function budgetSource(config: Config, fetchFile: FetchFile): BudgetSource | undefined {
+function budgetSource(config: Config, fetchFile: FetchFile, deltaPath?: string): BudgetSource | undefined {
   if (config.mode === "local") {
     return config.budgetPath ? createBudgetFixtureSource({ path: config.budgetPath }) : undefined;
   }
   if (config.ynab) {
+    const read = (url: string, init: RequestInit) => fetchFile(url, init);
     const { connectionId, planId } = config.ynab;
-    return createYnabBudgetSource({ connectionId, planId, fetch: (url, init) => fetchFile(url, init) });
+    return createYnabBudgetSource({ connectionId, planId, fetch: deltaPath ? createDeltaFetch(deltaPath, read) : read });
   }
   return config.box?.budgetFileId
     ? createBoxBudgetSource({ connectionId: config.box.connectionId, fileId: config.box.budgetFileId, fetch: fetchFile })

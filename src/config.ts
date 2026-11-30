@@ -22,6 +22,10 @@ interface CommonConfig {
   telegram?: TelegramConfig;
   decision?: DecisionConfig;
   ollama?: OllamaConfig;
+  /** The tool-calling model behind chat actions. Unset keeps chat read-only and answer-only. */
+  agent?: OllamaConfig;
+  /** When true, Julius may make a change the owner has approved. */
+  changes?: boolean;
 }
 
 type Env = Record<string, string | undefined>;
@@ -42,6 +46,8 @@ export interface YnabConnector {
   planId: string;
   /** Scheduled transactions to treat as renewals when there is no Box register. */
   scheduleIds?: string[];
+  /** What lets Julius write to YNAB. It always equals `planId`, so a connection alone cannot write. */
+  writePlanId?: string;
 }
 
 /** The plan catch-up reads. `writePlanId` is what lets it write, and it always equals `planId`. */
@@ -130,6 +136,8 @@ export function readConfig(env: Env): Config {
     telegram: readTelegramConfig(env, mode),
     decision: readDecisionConfig(env, mode),
     ollama: readOllamaConfig(env, mode),
+    agent: readAgentConfig(env, mode),
+    changes: readChanges(env),
   };
 
   if (mode === "local") {
@@ -178,7 +186,8 @@ export function readConfig(env: Env): Config {
     demoHousehold,
     ynab,
     catchUp: demoHousehold ? { demo: true } : ynab && {
-      demo: false, connectionId: ynab.connectionId, planId: ynab.planId, ...writePlan(env, ynab.planId),
+      demo: false, connectionId: ynab.connectionId, planId: ynab.planId,
+      ...(ynab.writePlanId ? { writePlanId: ynab.writePlanId } : {}),
     },
     pinecone: pineconeConnector(env),
   };
@@ -290,7 +299,7 @@ function ynabConnector(env: Env): YnabConnector | undefined {
   if (env.BOX_BUDGET_FILE_ID?.trim()) throw new Error("Set a Box budget file or a YNAB connector, not both.");
   const scheduleIds = (env.YNAB_SCHEDULE_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean);
   if (scheduleIds.some((id) => !planIdPattern.test(id))) throw new Error("YNAB_SCHEDULE_IDS must be scheduled transaction UUIDs.");
-  return { connectionId, planId, ...(scheduleIds.length ? { scheduleIds } : {}) };
+  return { connectionId, planId, ...(scheduleIds.length ? { scheduleIds } : {}), ...writePlan(env, planId) };
 }
 
 function readSlackConfig(env: Env): SlackConfig | undefined {
@@ -387,4 +396,21 @@ function readOllamaConfig(env: Env, mode: Config["mode"]): OllamaConfig | undefi
   if (place === "off") return;
   if (place !== "local" && place !== "cloud") throw new Error("OLLAMA_MODE must be local, cloud, or off.");
   return { ...ollamaConnection(env, mode, place), model: ollamaModel(model, place) };
+}
+
+/** The agent plans with tools, so it gets its own model and more time than a spoken sentence. */
+function readAgentConfig(env: Env, mode: Config["mode"]): OllamaConfig | undefined {
+  const model = env.AGENT_MODEL?.trim();
+  if (!model) return;
+  const place = mode === "sprite" ? "cloud" : env.OLLAMA_MODE?.trim() || "local";
+  if (place === "off") return;
+  if (place !== "local" && place !== "cloud") throw new Error("OLLAMA_MODE must be local, cloud, or off.");
+  return { ...ollamaConnection(env, mode, place), model: ollamaModel(model, place), timeoutMs: 45_000 };
+}
+
+/** Changing a budget is an explicit choice, and each change still needs the owner's yes. */
+function readChanges(env: Env): boolean {
+  const setting = env.CHANGES?.trim().toLowerCase() || "off";
+  if (setting !== "off" && setting !== "approve") throw new Error("CHANGES must be approve or off.");
+  return setting === "approve";
 }

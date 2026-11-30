@@ -1,6 +1,9 @@
 import type { RenewalSource } from "@julius-money/adapters";
 import { budgetCheckIns, selectDueRenewalCheckIns } from "@julius-money/core";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { renderActivity } from "./activity-page";
+import { createAgent, type AgentOutcome } from "./agent";
+import { Approvals } from "./approvals";
 import { assignableNames, assistantProviders, chatFacts, createAssistant, rankCategories } from "./assistant";
 import { CatchUp, createCatchUpSource } from "./catch-up";
 import { createDemoData } from "./demo-data";
@@ -8,12 +11,15 @@ import { postDemoData, renderDemoData } from "./demo-data-page";
 import { postCatchUp, renderCatchUp, renderCatchUpDown } from "./catch-up-page";
 import { AppAuth, readLoginPost, renderLogin, safeNextPath, signInVisitor } from "./auth";
 import { createRegisterSource, type Register, type RegisterSource } from "./box";
+import { createBrain, type AgentMessage } from "./brain";
+import { ChangeOverlay, createYnabWriter } from "./changes";
 import {
   ChatLog, chatCookie, chatSession, connectionLabel, readChatPost, renderChat,
 } from "./chat";
-import { checkInNotice, ownerReply, suggestNotice } from "./chat-reply";
+import { checkInNotice, ownerReply, suggestNotice, type ChatReply } from "./chat-reply";
 import { localOllamaURL, readConfig, type Config } from "./config";
 import { effortCookie, effortTiers, pickEffort } from "./effort";
+import { applyJob, createDesk } from "./desk";
 import type { Fetch } from "./http";
 import { Inbox, needsCategory, type BudgetReply, type CardNote } from "./inbox";
 import { createVoice, discoverLocalModels } from "./ollama";
@@ -28,12 +34,17 @@ import { createReachout, type Reachout } from "./reachout";
 import { renewalPromptText, renewalWindowDays } from "./renewal-copy";
 import { createPineconeIndex } from "./pinecone";
 import { isAwake, momentsDue, OutreachLog, type Clock, type MomentKind } from "./outreach";
+import { createWorker, JobQueue } from "./queue";
+import { RunLog } from "./runs";
 import { annotatePurchases } from "./similar";
+import { createSpriteHold } from "./sprite-hold";
+import { openState } from "./state";
 import { pollUpdates, type TelegramUpdate } from "./telegram";
 
 const personId = "owner";
 const maxSuggestions = 20;
 const suggestionWaitMs = 20_000;
+const telegramJob = "telegram";
 
 const responseHeaders = {
   "Cache-Control": "no-store",
@@ -49,6 +60,8 @@ interface WakeResult {
   reachoutExhausted?: number;
   /** Why Julius spoke first on this wake, when it was not a new check-in. */
   outreach?: MomentKind | "catch-up";
+  /** Jobs that failed every attempt and wait for the owner. */
+  deadJobs?: number;
 }
 
 function textResponse(body: string, status: number, headers?: Record<string, string>): Response {
@@ -84,7 +97,7 @@ async function readBudgetReply(request: Request): Promise<BudgetReply | undefine
 
 export function startServer(
   config: Config,
-  source: RenewalSource & Partial<Pick<RegisterSource, "readRegister">> = createRegisterSource(config),
+  source: RenewalSource & Partial<Pick<RegisterSource, "readRegister">> = createRegisterSource(config, config.statePath),
   directReachout: Reachout | undefined = createReachout(config),
   pushFetch?: Fetch,
   options?: { devReload?: boolean },
@@ -113,13 +126,80 @@ export function startServer(
       ? digest(JSON.stringify([config.slack.gatewayURL, config.slack.dmId])).toString("hex")
       : webPushReachout ? "web-push"
       : config.mode === "local" ? "local" : undefined;
-  const readRegister = async (): Promise<Register> =>
-    source.readRegister ? source.readRegister() : { notices: await source.readUpcoming() };
+  const state = openState(config.statePath);
+  const queue = new JobQueue(state);
+  const runs = new RunLog<AgentMessage, AgentOutcome>(state);
+  const approvals = new Approvals(state);
+  // YNAB takes approved changes only when its plan is named twice. Any other budget stays as it is, so Julius keeps them beside it.
+  const ynab = config.mode === "sprite" ? config.ynab : undefined;
+  const ynabWriter = config.changes && ynab?.writePlanId
+    ? createYnabWriter({ ...ynab, writePlanId: ynab.writePlanId }) : undefined;
+  const overlay: ChangeOverlay | undefined = config.changes && !ynabWriter ? new ChangeOverlay(state, source.sourceId, async () => (await readRegister()).budget) : undefined;
+  const readRegister = async (): Promise<Register> => {
+    const register = source.readRegister ? await source.readRegister() : { notices: await source.readUpcoming() };
+    return overlay && register.budget ? { ...register, budget: overlay.project(register.budget) } : register;
+  };
   const pinecone = config.mode === "sprite" && config.pinecone ? createPineconeIndex(config.pinecone) : undefined;
+  const wakeFromChat = () => wakeOnce(allowedOrigin(server?.port ?? config.port));
+  const writer = ynabWriter ?? overlay;
+  const desk = writer && createDesk({
+    approvals, queue, runs, inbox, personId, writer, readRegister,
+    kick: () => { void worker.kick(); },
+    async notify(_approval, result, late) {
+      if (assistant) await assistant.tell(result);
+      // The page already shows a prompt result. The lock screen gets no payee and no amount.
+      else if (late && push?.count()) {
+        await push.sendAll({
+          title: "Julius Money", body: "Julius here. That change you approved is settled. Come see what happened to it.", url: "/", tag: "julius-check-in",
+        }, pushFetch);
+      }
+    },
+  });
+  const agent = config.agent && createAgent({
+    brain: createBrain(config.ollama && config.ollama.model !== config.agent.model ? [config.agent, config.ollama] : [config.agent]),
+    runs, approvals, inbox, personId, judge, readRegister, today: config.today, wake: wakeFromChat, canChange: Boolean(desk),
+  });
   const assistant = config.telegram && createAssistant({
-    inbox, personId, telegram: config.telegram, judge, voice, readRegister, transcript: chat,
-    wake: () => wakeOnce(allowedOrigin(server?.port ?? config.port)),
+    inbox, personId, telegram: config.telegram, judge, voice, readRegister, transcript: chat, agent, desk, wake: wakeFromChat,
   }, config.today);
+  const worker = createWorker({
+    queue,
+    awake: config.mode === "sprite" ? createSpriteHold() : undefined,
+    async handle({ kind, payload, attempts }) {
+      // A model that stays down gets one quiet retry. Then the owner hears back without it.
+      if (kind === telegramJob && assistant) return assistant.handle(payload as TelegramUpdate, attempts > 1);
+      if (kind === applyJob && desk) return desk.apply(payload, attempts > 1);
+      throw new Error("Nothing is set up to handle this job.");
+    },
+    async onDead({ kind, payload }) {
+      if (kind === applyJob) await desk?.abandon(payload);
+    },
+  });
+  /** Accepts a Telegram update once. The worker handles it after Telegram has its answer. */
+  function acceptUpdate(update: TelegramUpdate): void {
+    queue.enqueue(telegramJob, `telegram:${update.update_id}`, update);
+    void worker.kick();
+  }
+  /**
+   * What Julius did about a web message, or undefined when he only has to answer it.
+   * Web chat holds its connection open, so the run happens inside the request.
+   */
+  async function actFromWeb(message: string, earlier: readonly { role: string; text: string }[], context?: string): Promise<string | undefined> {
+    if (!agent) return;
+    try {
+      const outcome = await agent.run({
+        eventId: `web:${randomUUID()}`, trigger: "web chat", message, context, lastTry: true,
+        history: earlier.flatMap(({ role, text }) => role === "user" || role === "assistant" ? [{ role, content: text }] : []),
+      });
+      if (outcome.kind === "answer") return outcome.acted ? outcome.text : undefined;
+      if (outcome.kind === "proposals") {
+        const asked = outcome.approvalIds.map((id) => approvals.get(id)?.text).filter(Boolean);
+        return [...asked, "Approve or deny it in the inbox."].join("\n\n");
+      }
+    } catch {
+      console.error("Web chat run failed. Answering without it.");
+    }
+  }
   const reachout = directReachout ?? assistant?.deliver ?? webPushReachout;
   const allowedOrigin = (port: number) => config.mode === "sprite"
     ? config.origin
@@ -187,7 +267,10 @@ export function startServer(
       const note = inbox.note(card);
       if (note) notes.set(card.id, note);
     }
-    return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), replyErrorId, { ...shellOptions(), notes, checked: lastCheck() }), status, {
+    return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), replyErrorId, {
+      ...shellOptions(), notes, checked: lastCheck(), activity: Boolean(agent || desk),
+      changes: desk && { pending: approvals.pending(), recent: approvals.recent(8) },
+    }), status, {
       "Content-Type": "text/html; charset=utf-8",
     });
   }
@@ -281,10 +364,12 @@ export function startServer(
     }
 
     const reachoutExhausted = inbox.exhaustedReachouts(destination);
+    const deadJobs = queue.deadCount();
     return {
       created,
       reachout: failed ? "failed" : delivery,
       ...(reachoutExhausted ? { reachoutExhausted } : {}),
+      ...(deadJobs ? { deadJobs } : {}),
     };
   }
 
@@ -318,6 +403,9 @@ export function startServer(
   }
 
   async function runWake(origin: string): Promise<Response> {
+    // The heartbeat also finishes work an earlier pause or crash left behind.
+    desk?.expire();
+    void worker.resume();
     const clock = { today: config.today(), hour: config.hour(), pinned: config.pinned };
     outreach.beat(clock);
     const result = await wakeOnce(origin, clock);
@@ -408,7 +496,10 @@ export function startServer(
     const ranking = card?.open && needsCategory.has(card.kind) && judge
       ? rankCategories(card.text, names, { judge, voice }, parsed.message) : undefined;
     const ollama = efforts[pickEffort(efforts, parsed.effort)]?.ollama ?? config.ollama;
-    const replies = await ownerReply({
+    // A thread about an uncategorized charge already ends in a category to approve.
+    const acted = card?.open && needsCategory.has(card.kind) ? undefined
+      : await actFromWeb(parsed.message, earlier, card?.open ? card.text : undefined);
+    const replies: ChatReply[] = acted ? [{ role: "assistant", text: acted }] : await ownerReply({
       voice: ollama && createVoice(ollama), ollama, facts, registerFailed, sprite: config.mode === "sprite", question: parsed.message,
       // A model that reads its own error messages starts repeating them.
       history: earlier.flatMap(({ role, text }) => role === "notice" ? [] : [{ role, content: text }]),
@@ -435,7 +526,7 @@ export function startServer(
     }
     const update = await request.json().catch(() => undefined) as TelegramUpdate | undefined;
     if (!Number.isSafeInteger(update?.update_id)) return textResponse("Invalid update.", 400);
-    await assistant.handle(update!);
+    acceptUpdate(update!);
     return textResponse("", 200);
   }
 
@@ -467,7 +558,6 @@ export function startServer(
 
         if (url.pathname === "/telegram") {
           if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
-          listener.timeout(request, 120);
           return receiveUpdate(request);
         }
 
@@ -777,10 +867,45 @@ export function startServer(
           if (!decision) {
             return inboxPage(400, budgetReply[1]);
           }
+          const card = inbox.card(personId, budgetReply[1]!);
+          // The owner typed this category, so it is their decision. A name the budget lacks stays a suggestion.
+          if (desk && card?.open && decision.action === "answer" && decision.category) {
+            await desk.file(card.id, decision.category, "web").catch(() => { console.error("Register source read failed."); });
+          }
           if (!inbox.answerBudget(personId, budgetReply[1], decision)) {
             return textResponse("Check-in not found.", 404);
           }
           return textResponse("", 303, { Location: "/#check-in-" + budgetReply[1] });
+        }
+
+        if (url.pathname === "/activity") {
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
+          return textResponse(renderActivity({
+            runs: runs.recent().map((run) => ({ ...run, steps: runs.steps(run.id) })),
+            dead: queue.dead(),
+          }), 200, { "Content-Type": "text/html; charset=utf-8" });
+        }
+
+        const retry = url.pathname.match(/^\/activity\/retry\/(\d{1,15})$/);
+        if (retry) {
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+          if (!queue.revive(Number(retry[1]))) return textResponse("Job not found.", 404);
+          void worker.kick();
+          return textResponse("", 303, { Location: "/activity" });
+        }
+
+        const approval = url.pathname.match(/^\/approvals\/([a-f\d-]{36})$/);
+        if (approval) {
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+          const decision = new URLSearchParams(await request.text()).get("decision");
+          if (decision !== "approve" && decision !== "deny") return textResponse("Choose approve or deny.", 400);
+          if (!desk?.get(approval[1]!)) return textResponse("Approval not found.", 404);
+          // A second press on a settled question changes nothing. The page shows what happened.
+          desk.decide(approval[1]!, decision === "approve", "web");
+          await worker.kick();
+          return textResponse("", 303, { Location: `/#approval-${approval[1]}` });
         }
 
         const reply = url.pathname.match(/^\/keep\/([a-f\d-]{36})$/);
@@ -810,14 +935,15 @@ export function startServer(
     outreach.close();
     chat.close();
     inbox.close();
+    state.close();
     throw error;
   }
 
   const running = server;
   const stopPolling = assistant && !webhookSecret
-    ? pollUpdates(assistant.telegram, (update) =>
-      assistant.handle(update).catch(() => { console.error("Telegram update failed."); }))
+    ? pollUpdates(assistant.telegram, async (update) => acceptUpdate(update))
     : undefined;
+  void worker.resume(true);
 
   return {
     origin: allowedOrigin(running.port ?? config.port),
@@ -828,6 +954,7 @@ export function startServer(
       devClients.clear();
       await running.stop(true);
       await stopPolling?.();
+      await worker.stop();
       await assistant?.idle();
       await Promise.allSettled(activeWakes);
       push?.close();
@@ -836,7 +963,10 @@ export function startServer(
       outreach.close();
       chat.close();
       inbox.close();
+      state.close();
     },
+    /** Waits until no queued job is due. */
+    idle: () => worker.kick(),
   };
 }
 

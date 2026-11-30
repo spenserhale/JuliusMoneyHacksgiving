@@ -78,11 +78,15 @@ async function harness(run: (context: {
     ...changes,
   } as Config;
   let app = startServer(config);
-  const update = (id: number, body: object, token = secret) => fetch(`${app.origin}/telegram`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": token },
-    body: JSON.stringify({ update_id: id, ...body }),
-  });
+  const update = async (id: number, body: object, token = secret) => {
+    const response = await fetch(`${app.origin}/telegram`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Telegram-Bot-Api-Secret-Token": token },
+      body: JSON.stringify({ update_id: id, ...body }),
+    });
+    await app.idle();
+    return response;
+  };
   const chat = { id: owner, type: "private" };
   try {
     await run({
@@ -237,11 +241,15 @@ test("a failed delivery resumes after the last card that arrived", () => harness
   expect(fake.sent.filter(({ body }) => body.text?.startsWith("Julius here."))).toHaveLength(1);
 }));
 
-test("a failed update asks Telegram to resend it", () => harness(async ({ fake, say }) => {
+test("a failed update is accepted once and retried from the queue", () => harness(async ({ fake, say, restart }) => {
   fake.state.failAfter = 0;
-  expect((await say(1, "/start")).status).toBe(500);
-  fake.state.failAfter = Infinity;
   expect((await say(1, "/start")).status).toBe(200);
+  expect(fake.sent).toHaveLength(0);
+  fake.state.failAfter = Infinity;
+  // The retry is already saved, so it survives a restart and a resend adds nothing.
+  await restart();
+  expect((await say(1, "/start")).status).toBe(200);
+  for (let waited = 0; !fake.sent.length && waited < 4_000; waited += 50) await Bun.sleep(50);
   expect((await say(1, "/start")).status).toBe(200);
   expect(fake.sent).toHaveLength(1);
 }));

@@ -238,7 +238,21 @@ The adapter stays in the code for later. Julius uses it only when its settings a
 
 A message or a scheduled wake starts the Sprite, so Julius answers without running all day. Telegram cannot sign in to Fly.io, so its webhook needs a public Sprite URL. Setup asks before it makes the URL public, confirms the inbox is closed, and makes the URL private again if it is not. With Telegram set, only `/telegram` and `/wake` answer. Each requires its own secret, and Julius acts only on messages from the paired owner in a private chat. The bot token stays in the connector.
 
-Telegram resends an update until Julius accepts it. Julius records each one, so a resent update changes nothing. After a failed delivery, the next wake resumes at the first card that did not arrive. [Fly.io Custom API connector](https://fly.io/sprites/ecosystem/#use-sprites-with-custom-api) · [Telegram webhooks](https://core.telegram.org/bots/api#setwebhook) · [TypeSafe companion questions](https://docs.typesafe.ai/patterns/companion-noul) · [Ollama chat API](https://docs.ollama.com/api/chat)
+Julius saves each update, answers Telegram, and then handles it. A resent update changes nothing. A failure retries from the saved copy, four tries in all, and then waits on `/activity`. After a failed delivery, the next wake resumes at the first card that did not arrive. [Fly.io Custom API connector](https://fly.io/sprites/ecosystem/#use-sprites-with-custom-api) · [Telegram webhooks](https://core.telegram.org/bots/api#setwebhook) · [TypeSafe companion questions](https://docs.typesafe.ai/patterns/companion-noul) · [Ollama chat API](https://docs.ollama.com/api/chat)
+
+## Let Julius act, with your approval
+
+Set an agent model and chat becomes a run: Julius can search the month, check the register, and ask to make a change. Add `CHANGES=approve` and an approved change happens.
+
+```sh
+OLLAMA_MODE=cloud OLLAMA_MODEL=mimo-v2.6-flash AGENT_MODEL=deepseek-v4.1-flash CHANGES=approve STATE_DB=state/agent-demo.sqlite bun run start
+```
+
+This uses `OLLAMA_API_KEY` from `.env`. In `/chat`, say "Cover the groceries overage from dining." Julius asks in the inbox, with Approve and Deny. `OLLAMA_MODEL` is the backup when the agent model fails. Nothing changes before Approve, and nothing can be changed with `CHANGES` off, the default. `/activity` shows each run's steps, tokens, and time, and any job that could not finish.
+
+An approved change is kept in Julius's database, and the budget file or YNAB plan stays as it was. Only a Sprite that sets `YNAB_WRITE_PLAN_ID` to the same value as `YNAB_PLAN_ID` edits YNAB, and then only that one purchase or those two categories. A question waits up to seven days. If a change finishes after you leave the page, Web Push says so without naming an amount. Telegram, when it is set, shows the same Approve and Deny buttons.
+
+The agent model receives the same facts as a chat answer, plus the purchases it searches for. [How it works](docs/specs/agent.md) · [What Julius remembers](docs/memory.md) · [Why changes need a yes](docs/decisions/0006-model-proposed-changes.md)
 
 </details>
 

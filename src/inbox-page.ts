@@ -1,3 +1,4 @@
+import type { Approval } from "./approvals";
 import { needsCategory, type BudgetEntry, type CardNote, type InboxEntry } from "./inbox";
 import { budgetLabels, escapeHtml } from "./page";
 import { studioPage, type StudioOptions } from "./studio";
@@ -135,6 +136,27 @@ function renderSettled({ id, kind, text, status, action, rationale, category }: 
     ${category ? `<p class="reply-note"><strong>${asksCategory ? "Approved category" : "Suggested category"}</strong> · ${escapeHtml(category)}</p>` : ""}`);
 }
 
+export interface ApprovalList {
+  pending: Approval[];
+  recent: Approval[];
+}
+
+const approvalStamps: Partial<Record<Approval["status"], string>> = {
+  approved: "Working", applied: "Done", denied: "Denied", refused: "Not done", expired: "Expired",
+};
+
+/** A change Julius wants to make. He wrote the question from the records, and only this answer lets it happen. */
+function renderApproval({ id, text }: Approval, index: number): string {
+  return `<li id="approval-${id}" class="ticket" data-plain style="--delay:${Math.min(index, 8) * 35}ms">
+    <div class="ticket-body"><h3>Needs your approval</h3><p class="receipt">${escapeHtml(text)}</p>
+      <form class="actions" method="post" action="/approvals/${id}">
+        <button class="approve" name="decision" value="approve" data-toast="Approved" data-face="pleased">Approve</button>
+        <button class="secondary" name="decision" value="deny" data-toast="Denied">Deny</button>
+      </form>
+    </div>
+  </li>`;
+}
+
 interface Checked {
   last?: { today: string; hour: number };
   today: string;
@@ -155,6 +177,9 @@ export interface InboxOptions extends StudioOptions {
   /** Ranked categories by card ID. */
   notes?: ReadonlyMap<string, CardNote>;
   checked?: Checked;
+  /** Present when the owner has turned changes on. */
+  changes?: ApprovalList;
+  activity?: boolean;
 }
 
 export function renderInbox(
@@ -168,21 +193,29 @@ export function renderInbox(
   const tasks = open.filter(({ kind }) => needsCategory.has(kind));
   const rest = open.filter(({ kind }) => !needsCategory.has(kind));
   const settled = [
+    ...(options.changes?.recent ?? []).map(({ id, text, status, result }) =>
+      settledRow(id, approvalStamps[status] ?? "Seen", result ?? text, "Change", "").replace(`id="check-in-${id}"`, `id="approval-${id}"`)),
     ...budget.filter(({ status }) => status !== "open").map(renderSettled),
     ...entries.filter(({ keptAt }) => keptAt !== null).map(({ id, text }) => settledRow(id, "Kept", text, "Kept this month", "")),
   ];
-  const pending = due.length + open.length;
+  const asked = options.changes?.pending ?? [];
+  const pending = due.length + open.length + asked.length;
   const approved = budget.filter(({ kind, status, category }) => status === "resolved" && needsCategory.has(kind) && category).length;
   const show = (entry: BudgetEntry, index: number) => renderOpen(entry, options.notes?.get(entry.id), entry.id === replyErrorId, index);
 
   const parts = [
+    { id: "changes", label: "Changes to approve", size: asked.length, body: () => `
+      <p class="section-note">Julius asks first. Nothing here happens until you approve it.</p>
+      <ul>${asked.map(renderApproval).join("")}</ul>` },
     { id: "categories", label: "Categories to approve", size: tasks.length, body: () => `
-      <p class="section-note">${tasks.length === 1 ? "1 charge is" : `${tasks.length} charges are`} waiting${approved ? `, ${approved} done` : ""}. The categories come from your budget. Approving one saves it in this inbox.</p>
+      <p class="section-note">${tasks.length === 1 ? "1 charge is" : `${tasks.length} charges are`} waiting${approved ? `, ${approved} done` : ""}. The categories come from your budget. ${options.changes ? "Approving one files it." : "Approving one saves it in this inbox."}</p>
       ${approved ? `<div class="progress" aria-hidden="true"><i style="--pct:${Math.round(approved / (approved + tasks.length) * 100)}%"></i></div>` : ""}
       <ul>${tasks.map(show).join("")}</ul>` },
     { id: "renewals", label: "Renewals", size: due.length, body: () => `<ul>${due.map(renderRenewal).join("")}</ul>` },
     { id: "budget", label: "Budget", size: rest.length, body: () => `
-      <p class="section-note">Answers and category suggestions stay in this inbox. Your budget and Box register are read-only here.</p>
+      <p class="section-note">${options.changes
+        ? "Julius asks before he files a purchase or moves money."
+        : "Answers and category suggestions stay in this inbox. Your budget and Box register are read-only here."}</p>
       <ul>${rest.map(show).join("")}</ul>` },
     { id: "settled", label: "Settled", size: settled.length, body: () => `<ul class="settled-list">${settled.join("")}</ul>` },
   ].filter(({ size }) => size > 0);
@@ -207,6 +240,7 @@ export function renderInbox(
         ${options.ownerName ? `<p class="hello">Welcome, ${escapeHtml(options.ownerName)}.</p>` : ""}
         <p class="count">${tally}</p>
         ${options.checked ? checkedLine(options.checked) : ""}
+        ${options.activity ? '<p class="muted"><a href="/activity">What Julius has been doing</a></p>' : ""}
         ${parts.length > 1 ? `<nav class="jump" aria-label="Parts of the inbox">${parts.map(({ id, label, size }) => `<a class="chip" href="#${id}">${label} <b>${size}</b></a>`).join("")}</nav>` : ""}
       </header>
       ${parts.map(({ id, label, size, body }) => `<section id="${id}" class="lot" aria-label="${label}">

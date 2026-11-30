@@ -1,4 +1,5 @@
 import { createRegisterSource } from "./box";
+import { createBrain } from "./brain";
 import type { Config } from "./config";
 import { createJudge, decisionDetails, suggestion, type DecisionConfig } from "./decision";
 import { ProviderError, type Fetch } from "./http";
@@ -6,7 +7,7 @@ import { createVoice } from "./ollama";
 import { createTelegram } from "./telegram";
 
 export interface Check {
-  name: "register" | "telegram" | "decision" | "ollama";
+  name: "register" | "telegram" | "decision" | "ollama" | "agent";
   status: "ok" | "off" | "failed";
   detail: string;
 }
@@ -63,7 +64,7 @@ async function checkDecision(config: DecisionConfig, fetch?: Fetch): Promise<str
 
 /** Makes real requests to each configured provider. Sends no Telegram message. */
 export function runDoctor(config: Config, fetch?: Fetch): Promise<Check[]> {
-  const { telegram, decision, ollama } = config;
+  const { telegram, decision, ollama, agent } = config;
   return Promise.all([
     check("register", async () => {
       const { notices, budget } = await createRegisterSource(config).readRegister();
@@ -79,5 +80,20 @@ export function runDoctor(config: Config, fetch?: Fetch): Promise<Check[]> {
       const beat = await createVoice(ollama, fetch).beat(sample);
       return beat ? `${ollama.model}: ${beat}` : `${ollama.model} answered, but broke the voice rules. Julius would use his template.`;
     })),
+    // Listed only when it is set, because chat works without it.
+    ...(agent ? [check("agent", async () => {
+      const { message, tokens } = await createBrain([agent], fetch).step([
+        { role: "system", content: "Use the tool to answer." },
+        { role: "user", content: "How much is left in Dining?" },
+      ], [{
+        type: "function",
+        function: {
+          name: "get_balance", description: "Read one category's balance.",
+          parameters: { type: "object", required: ["category"], properties: { category: { type: "string", description: "Category name" } } },
+        },
+      }]);
+      if (message.tool_calls?.[0]?.function.name !== "get_balance") throw new Error(`${agent.model} answered without calling the tool.`);
+      return `${agent.model} called a tool (${tokens} tokens). Changes are ${config.changes ? "on, with approval" : "off"}.`;
+    })] : []),
   ]);
 }
