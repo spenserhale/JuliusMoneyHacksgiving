@@ -6,7 +6,7 @@ import { CatchUp, createCatchUpSource } from "./catch-up";
 import { createDemoData } from "./demo-data";
 import { postDemoData, renderDemoData } from "./demo-data-page";
 import { postCatchUp, renderCatchUp, renderCatchUpDown } from "./catch-up-page";
-import { AppAuth, readLoginPost, renderLogin, safeNextPath } from "./auth";
+import { AppAuth, readLoginPost, renderLogin, safeNextPath, signInVisitor } from "./auth";
 import { createRegisterSource, type Register, type RegisterSource } from "./box";
 import {
   ChatLog, chatCookie, chatSession, connectionLabel, readChatPost, renderChat,
@@ -588,7 +588,7 @@ export function startServer(
               "Content-Type": "text/html; charset=utf-8",
             });
           }
-          const verdict = auth.verifyPassword(parsed.password);
+          const verdict = auth.verifyPassword(parsed.password, signInVisitor(request, config.mode === "sprite"));
           if (verdict === "locked") {
             return textResponse(renderLogin({
               next: parsed.next,

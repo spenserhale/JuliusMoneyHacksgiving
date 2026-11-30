@@ -3,7 +3,7 @@ import { createECDH, createPublicKey, randomBytes, verify } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { safeNextPath } from "../src/auth";
+import { AppAuth, safeNextPath, signInVisitor } from "../src/auth";
 import { readConfig } from "../src/config";
 import {
   decryptWebPushPayload,
@@ -415,4 +415,36 @@ test("Web Push subscribes, delivers encrypted wake reachouts to /chat, and prune
     await app.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("wrong passwords lock out the visitor who sent them and nobody else", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-lockout-"));
+  try {
+    const auth = new AppAuth(join(directory, "state.sqlite"), "correct-horse-battery");
+    for (let attempt = 0; attempt < 10; attempt += 1) expect(auth.verifyPassword("wrong", "stranger", 1_000)).toBe("invalid");
+    expect(auth.verifyPassword("correct-horse-battery", "stranger", 1_000)).toBe("locked");
+    expect(auth.verifyPassword("correct-horse-battery", "owner", 1_000)).toBe("ok");
+    // The owner's success does not clear a stranger's count, and time does.
+    expect(auth.verifyPassword("correct-horse-battery", "stranger", 1_000)).toBe("locked");
+    expect(auth.verifyPassword("correct-horse-battery", "stranger", 1_000 + 15 * 60_000)).toBe("ok");
+    const crowd = new AppAuth(join(directory, "state.sqlite"), "correct-horse-battery");
+    for (let visitor = 0; visitor < 50; visitor += 1) for (let attempt = 0; attempt < 10; attempt += 1) crowd.verifyPassword("wrong", `v${visitor}`, 1_000);
+    expect(crowd.verifyPassword("correct-horse-battery", "owner", 1_000)).toBe("locked");
+    expect(crowd.verifyPassword("correct-horse-battery", "owner", 1_000 + 15 * 60_000)).toBe("ok");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a visitor is the address Sprites reports, never one a client claims", () => {
+  const visitor = (headers: Record<string, string>, hosted = true) => signInVisitor(new Request("https://julius.example/login", { headers }), hosted);
+  expect(visitor({ "Sprite-Client-IP": "203.0.113.9", "X-Forwarded-For": "6.6.6.6" })).toBe("203.0.113.9");
+  expect(visitor({ "X-Forwarded-For": "6.6.6.6", "X-Real-IP": "6.6.6.6", "Fly-Client-IP": "6.6.6.6" })).toBe("unknown");
+  expect(visitor({ "Sprite-Client-IP": "203.0.113.9" }, false)).toBe("unknown");
+  expect(visitor({ "Sprite-Client-IP": "nonsense" })).toBe("unknown");
+  // One IPv6 household can use any address in its /64.
+  expect(visitor({ "Sprite-Client-IP": "2001:db8:1:2:aaaa::1" })).toBe("2001:db8:1:2");
+  expect(visitor({ "Sprite-Client-IP": "2001:db8:1:2:bbbb:0:0:9" })).toBe("2001:db8:1:2");
+  expect(visitor({ "Sprite-Client-IP": "2001:db8::1" })).toBe("2001:db8:0:0");
+  expect(visitor({ "Sprite-Client-IP": "::1" })).toBe("0:0:0:0");
 });

@@ -3,7 +3,7 @@ title: "0008: A Cloudflare cron wakes Julius, and Julius decides what to say"
 description: "A Worker with no web address calls /wake every hour. The reasons to speak, quiet hours, and limits stay in the app."
 status: accepted
 date: 2026-11-30
-decision-makers: "Spenser Hale (a Worker per Sprite, a public address with App Login for julius-personal), Claude (drafted)"
+decision-makers: "Spenser Hale (a Worker per Sprite, a public address with App Login), Claude (drafted)"
 ---
 
 ## Context
@@ -21,7 +21,7 @@ decision-makers: "Spenser Hale (a Worker per Sprite, a public address with App L
 
 Use option 1 with one hourly trigger. Each Sprite gets its own `julius-heartbeat-…` Worker, apart from the public judge site, so the site's code never holds an owner's wake token. It exports only `scheduled`.
 
-The owner chose a public address with App Login for `julius-personal` over a private address with a Sprites token in Cloudflare. That token can control every Sprite in the organization, and phone access to a private address is not documented. Everything about what to say and when is in `src/outreach.ts`.
+An owner's Sprite uses a public address with App Login over a private address with a Sprites token in Cloudflare. That token can control every Sprite in the organization, and phone access to a private address is not documented. Everything about what to say and when is in `src/outreach.ts`.
 
 Alerts use Web Push, as decided in [0005](0005-ynab-writes-after-approval.md).
 

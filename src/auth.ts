@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdirSync } from "node:fs";
+import { isIP } from "node:net";
 import { dirname } from "node:path";
 import { escapeHtml } from "./page";
 import { studioHead, studioStyles } from "./studio";
@@ -8,7 +9,27 @@ import { studioHead, studioStyles } from "./studio";
 const sessionCookieName = "julius_session";
 const sessionTtlSeconds = 30 * 24 * 60 * 60; // 30 days
 const maxFailedAttempts = 10;
+/** A ceiling on guessing from many addresses at once. One visitor alone cannot reach it. */
+const maxFailedOverall = 500;
 const lockoutWindowMs = 15 * 60 * 1000;
+
+/**
+ * Who is signing in. Sprites sets this header itself and replaces one a client sends, which was measured on
+ * 2026-11-30. X-Forwarded-For is not safe here, because a client's own value is kept at the front of it.
+ */
+const visitorHeader = "Sprite-Client-IP";
+
+/** One visitor's address, or one shared name when there is none. An IPv6 visitor is their whole /64. */
+export function signInVisitor(request: Request, hosted: boolean): string {
+  const address = hosted ? request.headers.get(visitorHeader)?.trim() ?? "" : "";
+  const kind = isIP(address);
+  if (kind === 4) return address;
+  if (kind !== 6 || address.includes("%")) return "unknown";
+  const [head = "", tail = ""] = new URL(`http://[${address}]/`).hostname.slice(1, -1).split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  return [...left, ...Array.from({ length: 8 - left.length - right.length }, () => "0"), ...right].slice(0, 4).join(":");
+}
 
 function sha256(value: string): Buffer {
   return createHash("sha256").update(value).digest();
@@ -47,7 +68,7 @@ export function safeNextPath(raw: string | null | undefined, fallback = "/chat")
 export class AppAuth {
   private readonly signingKey: Buffer;
   private readonly passwordDigest: Buffer;
-  private failedAttempts: number[] = [];
+  private failedAttempts: { visitor: string; at: number }[] = [];
 
   constructor(statePath: string, password: string) {
     this.passwordDigest = sha256(password);
@@ -55,15 +76,16 @@ export class AppAuth {
     this.signingKey = createHmac("sha256", dbSecret).update(password).digest();
   }
 
-  verifyPassword(candidate: string, now = Date.now()): "ok" | "invalid" | "locked" {
-    this.failedAttempts = this.failedAttempts.filter((at) => now - at < lockoutWindowMs);
-    if (this.failedAttempts.length >= maxFailedAttempts) return "locked";
-    const ok = timingSafeEqual(sha256(candidate), this.passwordDigest);
-    if (ok) {
-      this.failedAttempts = [];
+  /** One visitor's wrong guesses lock out that visitor, so a stranger cannot keep the owner from signing in. */
+  verifyPassword(candidate: string, visitor = "unknown", now = Date.now()): "ok" | "invalid" | "locked" {
+    this.failedAttempts = this.failedAttempts.filter(({ at }) => now - at < lockoutWindowMs);
+    const mine = this.failedAttempts.filter((attempt) => attempt.visitor === visitor).length;
+    if (mine >= maxFailedAttempts || this.failedAttempts.length >= maxFailedOverall) return "locked";
+    if (timingSafeEqual(sha256(candidate), this.passwordDigest)) {
+      this.failedAttempts = this.failedAttempts.filter((attempt) => attempt.visitor !== visitor);
       return "ok";
     }
-    this.failedAttempts.push(now);
+    this.failedAttempts.push({ visitor, at: now });
     return "invalid";
   }
 
