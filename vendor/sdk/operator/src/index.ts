@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { currencyMinorDigits, validateBudgetSnapshot, type BudgetSnapshot } from "@julius-money/core";
+import { callName, currencyMinorDigits, validateBudgetSnapshot, type BudgetSnapshot } from "@julius-money/core";
 import { juliusVoiceSkill } from "./voice-skill";
 
 export { juliusVoiceSkill };
@@ -21,9 +21,20 @@ const budgetRules = [
   "Never round. Use currency and minorUnitDigits. One shape, then one decision question, then stop.",
 ].join(" ");
 
-/** Voice skill, then the budget rules. Chat sessions cannot open the skill files. */
-export const juliusChatInstructions = `${juliusVoiceSkill}\n\n${budgetRules}`;
-const instructions = juliusChatInstructions;
+/** The system prompt line that says who Julius is talking to. Empty when nobody gave a usable name. */
+export function addressInstruction(ownerName: string | undefined): string {
+  const name = callName(ownerName);
+  return name
+    ? `You are talking to ${name}. Call them ${name}. Say the name about once in a reply, the way you would across the kitchen table. Do not call them anything else.`
+    : "";
+}
+
+/** Voice skill, then the budget rules, then who he is talking to. Chat sessions cannot open the skill files. */
+export function juliusInstructions(ownerName?: string): string {
+  return [juliusVoiceSkill, budgetRules, addressInstruction(ownerName)].filter(Boolean).join("\n\n");
+}
+
+export const juliusChatInstructions = juliusInstructions();
 const openingPrompt = "Read budget.json. Open with the sharpest amount in it, then one Julius question.";
 
 const inheritedEnvironment = new Set([
@@ -102,7 +113,7 @@ async function codexMcpOverrides(binary: string, cwd: string, env: typeof Bun.en
   return overrides;
 }
 
-function cliArguments(provider: Provider, mcpOverrides: string[]): string[] {
+function cliArguments(provider: Provider, mcpOverrides: string[], instructions: string): string[] {
   if (provider === "claude") {
     return [
       "--restricted",
@@ -126,8 +137,15 @@ function cliArguments(provider: Provider, mcpOverrides: string[]): string[] {
   ];
 }
 
+export interface JuliusChatOptions {
+  /** What Julius calls the owner. An edition takes it from its own settings. */
+  ownerName?: string;
+}
+
 /** Runs the signed-in provider's interactive CLI and returns its exit status. */
-export async function runJuliusChat(provider: Provider, snapshot: BudgetSnapshot): Promise<number> {
+export async function runJuliusChat(
+  provider: Provider, snapshot: BudgetSnapshot, { ownerName }: JuliusChatOptions = {},
+): Promise<number> {
   if (provider !== "claude" && provider !== "codex") {
     throw new TypeError("Julius chat provider must be claude or codex");
   }
@@ -143,7 +161,7 @@ export async function runJuliusChat(provider: Provider, snapshot: BudgetSnapshot
     );
     const mcpOverrides = provider === "codex" ? await codexMcpOverrides(binary, directory, env) : [];
     await writeFile(join(directory, budgetFile), JSON.stringify(budgetContext(budget)), { mode: 0o600 });
-    const child = Bun.spawn([binary, ...cliArguments(provider, mcpOverrides)], {
+    const child = Bun.spawn([binary, ...cliArguments(provider, mcpOverrides, juliusInstructions(ownerName))], {
       cwd: directory,
       env,
       stdin: "inherit",

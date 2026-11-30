@@ -23,7 +23,7 @@ async function main(args: string[]): Promise<number> {
   const config = readConfig(process.env);
   const { budget, notices } = await createRegisterSource(config).readRegister();
   if (!budget) throw new Error("This register has no budget snapshot. Add a budget to use this command.");
-  if (chatProvider) return runJuliusChat(chatProvider, budget);
+  if (chatProvider) return runJuliusChat(chatProvider, budget, { ownerName: config.ownerName });
 
   const asOf = config.today();
   console.log(JSON.stringify({

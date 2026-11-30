@@ -397,7 +397,7 @@ export function startServer(
     try {
       const { budget } = await readRegister();
       names = assignableNames(budget);
-      if (budget) facts = chatFacts(budget, config.today(), inbox.openCards(personId), config.ownerName);
+      if (budget) facts = chatFacts(budget, config.today(), inbox.openCards(personId));
     } catch {
       registerFailed = true;
       console.error("Register source read failed.");
@@ -409,7 +409,7 @@ export function startServer(
       ? rankCategories(card.text, names, { judge, voice }, parsed.message) : undefined;
     const ollama = efforts[pickEffort(efforts, parsed.effort)]?.ollama ?? config.ollama;
     const replies = await ownerReply({
-      voice: ollama && createVoice(ollama), ollama, facts, registerFailed, sprite: config.mode === "sprite", question: parsed.message,
+      voice: ollama && createVoice(ollama, undefined, config.ownerName), ollama, facts, registerFailed, sprite: config.mode === "sprite", question: parsed.message,
       // A model that reads its own error messages starts repeating them.
       history: earlier.flatMap(({ role, text }) => role === "notice" ? [] : [{ role, content: text }]),
     });
