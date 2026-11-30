@@ -202,7 +202,7 @@ function page(): string {
         <label class="choice"><input type="radio" name="ollama" value="off" checked> <span>Skip</span></label>
       </div>
       <p id="voice-local-note" hidden>No voice model is installed on this computer.</p>
-      <p id="voice-cloud-note" hidden>Ollama Cloud uses deepseek-v4.1-flash.</p>
+      <p id="voice-cloud-note" hidden>Ollama Cloud uses mimo-v2.6-flash.</p>
       <p id="ollama-key-kept" hidden>The Ollama key from categories will be used.</p>
       <div id="voice-ollama"></div>
     </section>
@@ -304,7 +304,7 @@ function rememberModels() {
   else if (decision === "ollama-cloud") decisionModel = "clef";
   else if (decision === "ollama-local") decisionModel = context.decisionModels[0] || "";
   else decisionModel = "";
-  if (ollama === "cloud") ollamaModel = "deepseek-v4.1-flash";
+  if (ollama === "cloud") ollamaModel = "mimo-v2.6-flash";
   else if (ollama === "local") ollamaModel = context.voiceModels[0] || "";
   else ollamaModel = "";
 }
@@ -360,7 +360,7 @@ function plainSummary() {
   else lines.push("This computer will pick categories after ollama pull nimble.");
   if (ollama === "off") lines.push("Voice stays off.");
   else if (ollama === "local") lines.push(ollamaModel ? "This computer will speak with " + ollamaModel + "." : "Voice is set to this computer, but no model is installed.");
-  else lines.push("Ollama Cloud will speak with deepseek-v4.1-flash.");
+  else lines.push("Ollama Cloud will speak with mimo-v2.6-flash.");
   if (decision === "ollama-cloud" || ollama === "cloud") {
     if (ollamaKey) lines.push("An Ollama key was entered.");
     else if (context.saved.ollamaKey) lines.push("A saved Ollama key will be kept.");

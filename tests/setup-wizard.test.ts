@@ -258,7 +258,7 @@ test("a sprite handoff creates the missing cloud connectors and stores the voice
   ]);
   const text = JSON.stringify({
     v: 1, target: "sprite", decision: "typesafe", ollama: "cloud", telegramToken: token,
-    typesafeKey: "ts-secret", ollamaKey: "ol-secret", ollamaModel: "deepseek-v4.1-flash",
+    typesafeKey: "ts-secret", ollamaKey: "ol-secret", ollamaModel: "mimo-v2.6-flash",
     sprite: "julius-demo", boxFileId: "99", publicUrl: true,
   });
   await applyHandoff(text, options(directory, world, { env: {}, flags: {} }));
@@ -267,7 +267,7 @@ test("a sprite handoff creates the missing cloud connectors and stores the voice
   expect(world.posted.some((body) => body.access_token === "ts-secret")).toBe(true);
   expect(saved).not.toContain("ol-secret");
   expect(saved).not.toContain("ts-secret");
-  expect(saved).toContain("OLLAMA_MODEL=deepseek-v4.1-flash");
+  expect(saved).toContain("OLLAMA_MODEL=mimo-v2.6-flash");
 }));
 
 test("cloud connectors survive the pause to add Box", () => withDirectory(async (directory) => {
@@ -275,7 +275,7 @@ test("cloud connectors survive the pause to add Box", () => withDirectory(async 
   world.setPartners([]);
   const text = JSON.stringify({
     v: 1, target: "sprite", decision: "typesafe", ollama: "cloud", telegramToken: token,
-    typesafeKey: "ts-secret", ollamaKey: "ol-secret", ollamaModel: "deepseek-v4.1-flash",
+    typesafeKey: "ts-secret", ollamaKey: "ol-secret", ollamaModel: "mimo-v2.6-flash",
     sprite: "julius-demo", boxFileId: "99", publicUrl: true,
   });
   const terminal = {
@@ -289,7 +289,7 @@ test("cloud connectors survive the pause to add Box", () => withDirectory(async 
   };
   await applyHandoff(text, options(directory, world, { env: {}, flags: {}, terminal }));
   const saved = await readFile(join(directory, ".env.sprite"), "utf8");
-  expect(saved).toContain("OLLAMA_MODEL=deepseek-v4.1-flash");
+  expect(saved).toContain("OLLAMA_MODEL=mimo-v2.6-flash");
   expect(saved).toContain("TYPESAFE_GATEWAY_URL=");
   expect(saved).not.toContain("ol-secret");
   expect(saved).not.toContain("ts-secret");

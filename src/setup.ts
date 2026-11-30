@@ -62,7 +62,7 @@ const ollamaKeys = "https://ollama.com/settings/keys";
 const connectors = "https://fly.io/dashboard";
 const appDirectory = "/home/sprite/julius";
 const service = "julius-renewals";
-const cloudModel = "deepseek-v4.1-flash";
+const cloudModel = "mimo-v2.6-flash";
 
 function randomSecret(): string {
   return randomBytes(32).toString("base64url");
@@ -631,7 +631,7 @@ const usage = `Usage: bun run demo:setup [local|sprite|status|apply] [options]
   --decision <who>      typesafe, ollama-cloud, ollama-local, or off. Picks categories and checks generated lines.
   --decision-model <m>  Default jev-latest, clef, or the smallest installed decision model.
   --ollama <mode>       local, cloud, or off for what Julius says in a local run.
-  --model <name>        Ollama model for what Julius says. Default is the smallest installed, or deepseek-v4.1-flash in the cloud.
+  --model <name>        Ollama model for what Julius says. Default is the smallest installed, or mimo-v2.6-flash in the cloud.
   --yes                 Approve creating the Sprite, granting connector access, and skipping optional connectors.
   --allow-public-url    Approve the public Sprite URL that Telegram needs.
   --replace-webhook     Approve disconnecting the bot's current webhook.
