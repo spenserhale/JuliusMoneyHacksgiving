@@ -93,9 +93,16 @@ test("public build emits only static sample assets even with live settings", asy
       message: "Last day of November, and nothing is over. That's how you finish a month. Don't go celebrating with it.",
     });
     expect(html).toContain(`<p class="clip-julius in-20">${monthEndMoment().message}</p>`);
-    expect(html).toContain(`<span>${monthEndMoment().line}</span>`);
     for (const line of ["That's $16.00 worth of doorbell.", "What you trying to do, Chris, watch a show or buy the station?", "Somebody's buying this gas. Which one, Chris?", "Where we putting it?"]) expect(html).toContain(`<p>“${line}”</p>`);
-    expect(html).toContain("Julius here. Who left 4 check-ins laying out here? None of this gets cheaper.");
+    // A notification opens the chat on a phone: the check-ins from the lock screen, the month's end from the home screen.
+    const phones = [...html.matchAll(/<figure class="clip clip-(\w+) clip-phone clip-on-(\w+)[\s\S]*?<\/figure>/g)];
+    expect(phones.map(([, id, screen]) => [id, screen])).toEqual([["delivery", "lock"], ["goals", "home"]]);
+    for (const [index, push] of ["Julius here. Who left 4 check-ins laying out here? None of this gets cheaper.", monthEndMoment().line].entries()) {
+      expect(phones[index]![0]).toContain(`<span class="phone-push">${push}</span>`);
+      expect(phones[index]![0]).toMatch(new RegExp(`aria-label="A notification lands on the \\w+ screen of Chris’s phone. ${push.replaceAll(/[.?]/g, "\\$&")}`));
+    }
+    expect(phones[0]![0]).toContain('<p class="phone-date">Wednesday, November 25</p>');
+    expect(html.match(/class="clip-app"/g)).toHaveLength(3);
     expect(html).not.toMatch(/<(?:[a-z-]+)[^>]*\sstyle=/i);
     expect(html).toContain('<link rel="stylesheet" href="/clips.css">');
     // Gas is past its plan by 38 of 158. Fun money drains from 60 to 22.
@@ -111,6 +118,9 @@ test("public build emits only static sample assets even with live settings", asy
     const clips = await readFile(join(output, "clips.css"), "utf8");
     for (const [, name] of html.matchAll(/\bd-(ready|typing|checking|ledger)\b/g)) expect(clips).toContain(`@keyframes data-w-${name} `);
     for (const [, name] of html.matchAll(/\b((?:in|w)-\d+(?:-\d+)?)\b/g)) expect(clips).toContain(`@keyframes clip-${name} `);
+    for (const [, name] of html.matchAll(/class="(phone-[\w-]+)/g)) expect(clips).toContain(`.${name}`);
+    for (const [, name] of clips.matchAll(/animation(?:-name)?: ((?:clip|data|phone)-[\w-]+)/g)) expect(clips).toContain(`@keyframes ${name} `);
+    for (const [, name] of clips.matchAll(/@keyframes ([\w-]+)/g)) expect(clips.match(new RegExp(`animation(?:-name)?: ${name}[ ;]`)), name).not.toBeNull();
     expect(clips).toContain("prefers-reduced-motion: reduce");
     expect(html.indexOf('expression="pleased"')).toBeGreaterThan(html.indexOf('data-scenario="goals"'));
     expect(await readFile(join(output, "julius-pleased.svg"), "utf8")).not.toMatch(/<script|<style|<image|href=/i);
