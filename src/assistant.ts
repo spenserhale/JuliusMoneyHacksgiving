@@ -52,7 +52,7 @@ function cardButtons({ id, kind }: Card, note: CardNote): Button[][] {
   return [[acknowledge]];
 }
 
-function formatMoney(currency: string, amountMinor: number): string {
+export function formatMoney(currency: string, amountMinor: number): string {
   const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
   const amount = String(Math.abs(amountMinor)).padStart(digits + 1, "0");
   const value = digits ? `${amount.slice(0, -digits)}.${amount.slice(-digits)}` : amount;
@@ -68,7 +68,7 @@ export function chatFacts({ currency, month, categories, transactions }: BudgetS
     .slice(0, 30);
   return [
     `Today is ${today}. Budget month ${month}.`,
-    ...categories.slice(0, 50).map(({ name, availableMinor }) =>
+    ...categories.filter(({ assignable }) => assignable !== false).slice(0, 50).map(({ name, availableMinor }) =>
       `Category ${name}: ${formatMoney(currency, availableMinor)} ${availableMinor < 0 ? "over" : "left"}.`),
     ...recent.map(({ date, payee, outflowMinor, categoryId }) =>
       `${date}: ${formatMoney(currency, outflowMinor)} at ${payee.trim() || "an unknown payee"}, ${
@@ -142,7 +142,7 @@ export function createAssistant({
   async function sendCards(cards: Card[]) {
     const deadline = Date.now() + sendDeadlineMs;
     const { budget } = await readRegister();
-    const categoryNames = budget?.categories.map(({ name }) => name) ?? [];
+    const categoryNames = budget?.categories.filter(({ assignable }) => assignable !== false).map(({ name }) => name) ?? [];
     const notes = await Promise.all(cards.map((card) => prepare(card, categoryNames)));
     for (const [index, card] of cards.entries()) {
       if (Date.now() > deadline) throw new Error("Telegram delivery ran out of time.");

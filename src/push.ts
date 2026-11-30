@@ -6,7 +6,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { WebPushConfig } from "./config";
 import type { Fetch } from "./http";
-import { nudge, type Reachout } from "./reachout";
+import { catchUpNudge, nudge, type Reachout } from "./reachout";
 
 export interface VapidKeys {
   publicKey: string;
@@ -342,4 +342,15 @@ export function createWebPushReachout(
     }
     return "sent";
   };
+}
+
+/** One lock-screen line. It names no payee and no amount. */
+export async function pingCatchUp(store: PushStore, openCheckIns: number, send: Fetch = globalThis.fetch): Promise<boolean> {
+  const { delivered } = await store.sendAll({
+    title: "Julius Money",
+    body: catchUpNudge(openCheckIns),
+    url: "/catch-up",
+    tag: "julius-check-in",
+  }, send);
+  return delivered > 0;
 }

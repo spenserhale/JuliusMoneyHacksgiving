@@ -6,6 +6,10 @@ import {
 } from "./api";
 
 export type { YnabFetch, YnabConnectionOptions } from "./api";
+export { readYnabBacklog, type YnabBacklog, type YnabCategory, type YnabCharge } from "./backlog";
+export {
+  createYnabCategoryWriter, type YnabCategoryChange, type YnabCategoryWriter, type YnabWriteFetch,
+} from "./category-writer";
 export {
   createYnabBudgetSource, loadYnabBudgetSnapshot, probeYnabTransaction,
   type YnabBudgetSnapshotOptions, type YnabProbe,

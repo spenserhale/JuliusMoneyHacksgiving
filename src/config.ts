@@ -8,6 +8,10 @@ interface CommonConfig {
   statePath: string;
   wakeToken: string;
   today: () => string;
+  /** Local hour of the day. A pinned AS_OF date counts as noon. */
+  hour: () => number;
+  /** Absent on a Sprite without a YNAB connector. */
+  catchUp?: CatchUpConfig;
   appPassword?: string;
   webPush?: WebPushConfig;
   telegram?: TelegramConfig;
@@ -32,6 +36,11 @@ export interface YnabConnector {
   connectionId: string;
   planId: string;
 }
+
+/** The plan catch-up reads. `writePlanId` is what lets it write, and it always equals `planId`. */
+export type CatchUpConfig =
+  | { demo: true }
+  | { demo: false; planId: string; token?: string; connectionId?: string; writePlanId?: string };
 
 export interface PineconeConnector {
   connectionId: string;
@@ -75,7 +84,9 @@ export function readConfig(env: Env): Config {
     throw new Error("Set PORT to a valid port number.");
   }
 
-  const asOf = env.AS_OF ?? (mode === "local" ? "2026-11-25" : undefined);
+  // A live plan needs the real date. The fixtures need theirs.
+  const livePlan = mode === "local" ? localPlan(env) : undefined;
+  const asOf = env.AS_OF ?? (mode === "local" && !livePlan ? "2026-11-25" : undefined);
   if (asOf !== undefined) {
     const date = new Date(`${asOf}T00:00:00Z`);
     if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(asOf) || !Number.isFinite(+date) || date.toISOString().slice(0, 10) !== asOf) {
@@ -84,7 +95,9 @@ export function readConfig(env: Env): Config {
   }
 
   let calendar: Intl.DateTimeFormat;
+  let clock: Intl.DateTimeFormat;
   try {
+    clock = new Intl.DateTimeFormat("en-GB", { timeZone: env.TIME_ZONE ?? "America/Los_Angeles", hour: "2-digit", hourCycle: "h23" });
     calendar = new Intl.DateTimeFormat("sv-SE", {
       timeZone: env.TIME_ZONE ?? "America/Los_Angeles",
       year: "numeric",
@@ -99,6 +112,7 @@ export function readConfig(env: Env): Config {
     port,
     statePath: resolve(env.STATE_DB ?? "state/inbox.sqlite"),
     today: () => asOf ?? calendar.format(new Date()),
+    hour: () => asOf ? 12 : Number(clock.format(new Date())),
     appPassword,
     telegram: readTelegramConfig(env, mode),
     decision: readDecisionConfig(env, mode),
@@ -106,11 +120,12 @@ export function readConfig(env: Env): Config {
   };
 
   if (mode === "local") {
-    if (env.YNAB_CONNECTION_ID?.trim() || env.YNAB_PLAN_ID?.trim()) {
-      throw new Error("YNAB_CONNECTION_ID is read from a Sprite. Use BUDGET_PATH locally.");
+    if (env.YNAB_CONNECTION_ID?.trim()) {
+      throw new Error("YNAB_CONNECTION_ID is read from a Sprite. Use YNAB_TOKEN locally.");
     }
     return {
       ...common, mode,
+      catchUp: livePlan ?? { demo: true },
       webPush: readWebPushConfig(env, "mailto:owner@julius.local"),
       registerPath: env.REGISTER_PATH?.trim() || undefined,
       budgetPath: env.BUDGET_PATH?.trim() || undefined,
@@ -126,6 +141,7 @@ export function readConfig(env: Env): Config {
   if (!/^[A-Za-z0-9_-]{32,}$/.test(wakeToken)) {
     throw new Error("WAKE_TOKEN must contain at least 32 URL-safe characters.");
   }
+  const ynab = ynabConnector(env);
   const slack = readSlackConfig(env);
   if (slack && common.telegram) throw new Error("Set Telegram or Slack delivery, not both.");
   return {
@@ -140,7 +156,8 @@ export function readConfig(env: Env): Config {
       fileId: required(env, "BOX_FILE_ID"),
       ...optionalFileId(env, "BOX_BUDGET_FILE_ID"),
     },
-    ynab: ynabConnector(env),
+    ynab,
+    catchUp: ynab && { demo: false, ...ynab, ...writePlan(env, ynab.planId) },
     pinecone: pineconeConnector(env),
   };
 }
@@ -204,6 +221,25 @@ function pineconeConnector(env: Env): PineconeConnector | undefined {
     throw new Error("PINECONE_CLOUD and PINECONE_REGION must name the Pinecone deployment.");
   }
   return { connectionId, index, cloud, region };
+}
+
+/** Both settings are needed, so a token exported for another tool reads nothing here. */
+function localPlan(env: Env): CatchUpConfig | undefined {
+  const token = env.YNAB_TOKEN?.trim();
+  const planId = env.YNAB_PLAN_ID?.trim();
+  if (!token && !planId) return;
+  if (!token) throw new Error("Set YNAB_TOKEN with YNAB_PLAN_ID.");
+  if (!planId || !planIdPattern.test(planId)) throw new Error("YNAB_PLAN_ID must be the plan UUID.");
+  return { demo: false, planId, token, ...writePlan(env, planId) };
+}
+
+function writePlan(env: Env, planId: string): { writePlanId?: string } {
+  const writePlanId = env.YNAB_WRITE_PLAN_ID?.trim();
+  if (!writePlanId) return {};
+  if (writePlanId.toLowerCase() !== planId.toLowerCase()) {
+    throw new Error("YNAB_WRITE_PLAN_ID must repeat YNAB_PLAN_ID, or stay unset to keep YNAB read-only.");
+  }
+  return { writePlanId };
 }
 
 function ynabConnector(env: Env): YnabConnector | undefined {

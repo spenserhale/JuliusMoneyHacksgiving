@@ -251,8 +251,14 @@ export class Inbox implements RenewalMessenger<InboxReply> {
       WHERE person_id = ? AND source_id = ? AND month = ? AND check_in_key = ?
         AND action IS NULL AND (status <> 'open' OR text <> ?)
     `);
+    const answered = this.db.query(`
+      SELECT 1 FROM budget_inbox
+      WHERE person_id = ? AND source_id = ? AND month = ? AND check_in_key = ? AND action = 'answer'
+    `);
     const created: string[] = [];
     for (const { key, kind, text } of prompts) {
+      // An answered charge does not come back when it ages. Only an unanswered one earns a reminder.
+      if (kind === "stale" && answered.get(personId, sourceId, month, key.replace('"stale"', '"uncategorized"'))) continue;
       const id = randomUUID();
       const inserted = insert.run(personId, sourceId, month, key, id, kind, text).changes;
       if (inserted) created.push(id);

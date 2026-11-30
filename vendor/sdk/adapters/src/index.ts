@@ -1,7 +1,7 @@
 import type { RenewalNotice } from "@julius-money/core";
 
 export type { BudgetSource } from "./budget-source";
-export { relatedPurchases } from "./related-purchases";
+export { merchantKey, relatedPurchases } from "./related-purchases";
 export type { RelatedPurchase } from "./related-purchases";
 
 /** A renewal source configured for one account. */

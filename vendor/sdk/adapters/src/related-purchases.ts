@@ -38,7 +38,7 @@ export function relatedPurchases(snapshot: BudgetSnapshot, payee: string, except
 }
 
 /** Letters before the store number, so CHEVRON 0203841 and CHEVRON #4411 SAN JOSE share a key. */
-function merchantKey(payee: string): string {
+export function merchantKey(payee: string): string {
   const upper = payee.toUpperCase();
   const digit = upper.search(/\d/u);
   const head = digit === -1 ? upper : upper.slice(0, digit);
