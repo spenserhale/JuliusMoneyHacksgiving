@@ -73,6 +73,7 @@ export function chatFacts({ currency, month, categories, transactions }: BudgetS
     ...recent.map(({ date, payee, outflowMinor, categoryId }) =>
       `${date}: ${formatMoney(currency, outflowMinor)} at ${payee.trim() || "an unknown payee"}, ${
         (categoryId !== null && names.get(categoryId)) || "no category"}.`),
+    ...(open.length ? [`Open check-ins: ${open.length}.`] : []),
     ...open.map(({ text }) => `Open check-in: ${text}`),
   ].join("\n");
 }

@@ -3,9 +3,10 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ChatLog, connectionLabel, fallbackReply, ownerReply, renderChat } from "../src/chat";
+import { ChatLog, connectionLabel, renderChat } from "../src/chat";
+import { renderAssistantContent } from "../src/chat-rich";
 import { readConfig } from "../src/config";
-import { createVoice } from "../src/ollama";
+import { createVoice, isGroundedThread } from "../src/ollama";
 import { resolveLocalOllamaEnv, startServer } from "../src/server";
 
 test("the chat page uses the message scroller and escapes the transcript", () => {
@@ -26,10 +27,9 @@ test("the chat page uses the message scroller and escapes the transcript", () =>
   expect(connectionLabel({ baseURL: "https://api.sprites.dev/v1/gateway/ollama/conn_ol", model: "gemma", timeoutMs: 1 }))
     .toBe("Ollama connector · gemma");
   expect(connectionLabel(undefined)).toBe("Ollama is not connected");
-  expect(fallbackReply(0)).toContain("Nothing is waiting");
 });
 
-test("a rejected or ungrounded line never becomes the reply", async () => {
+test("a web chat thread sends earlier turns and the facts", async () => {
   const facts = "Category Dining: USD 45.00 left.";
   const voice = createVoice({ baseURL: "https://ollama.com", apiKey: "cloud-key", model: "gemma", timeoutMs: 100 }, async (url, init) => {
     expect(url).toBe("https://ollama.com/api/chat");
@@ -45,14 +45,6 @@ test("a rejected or ungrounded line never becomes the reply", async () => {
     { role: "user", content: "How much is dining?" },
     { role: "assistant", content: "Dining has USD 45.00 left." },
   ])).toBe("Dining has USD 45.00 left.");
-
-  const rejected = await ownerReply({
-    voice: { ...voice, thread: async () => "Dining has USD 45.00 left." },
-    judge: { decide: async () => { throw new Error("unused"); }, supports: async () => false },
-    facts, history: [], question: "How much?", openCount: 2,
-  });
-  expect(rejected).toBe(fallbackReply(2));
-  expect(await ownerReply({ voice, facts: undefined, history: [], question: "How much?", openCount: 0 })).toBe(fallbackReply(0));
 });
 
 test("the chat log keeps one browser's thread", async () => {
@@ -121,7 +113,7 @@ test("an existing browser transcript stays one thread", async () => {
   }
 });
 
-test("web chat answers through Ollama and hides a number that is not in the register", async () => {
+test("web chat answers through Ollama and flags an amount that is not in the register", async () => {
   const directory = await mkdtemp(join(tmpdir(), "julius-chat-app-"));
   const seen: { messages: { role: string; content: string }[] }[] = [];
   const ollama = Bun.serve({
@@ -188,8 +180,9 @@ test("web chat answers through Ollama and hides a number that is not in the regi
     const after = await (await fetch(chat, { headers: { Cookie: cookie! } })).text();
     expect(after).toContain("Please invent a number");
     expect(after).toContain("Groceries is USD 23.45 over.");
-    expect(after).toContain("Nothing is waiting on you.");
-    expect(after).not.toContain("900.00");
+    expect(after).toContain("You have USD 900.00 left.");
+    expect(after).toContain("I could not find USD 900.00 in your register.");
+    expect(after).toContain('href="https://docs.julius.money/operate/fix-chat/#an-amount-is-not-in-the-register"');
     expect(seen[1]?.messages.map(({ role }) => role)).toEqual(["system", "user", "assistant", "user"]);
 
     const stranger = await (await fetch(chat)).text();
@@ -299,46 +292,189 @@ test("local dev auto-connects to Qwen 27B for brain and Clef for decision when i
   expect(readConfig(downEnv).decision).toBeUndefined();
 });
 
-test("chat variations 1, 2, and 3 render the animated Julius face rig and post back to their own route", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "julius-chat-variants-"));
+test("default /chat uses Studio Stage with Julius face rig, Settings modal, and New chat threads", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-new-chat-"));
   const app = startServer(readConfig({ PORT: "0", STATE_DB: join(directory, "inbox.sqlite") }));
   try {
-    // Rig assets and interactive UI script serve cleanly.
+    // Rig assets and interactive UI script serve cleanly; temporary mockup routes are removed.
     for (const path of ["/chat-ui.js", "/rig/julius-face.js", "/rig/rig-core.js", "/rig/traced-base.js", "/rig/julius-face.css"]) {
-      const res = await fetch(`${app.origin}${path}`);
-      expect(res.status).toBe(200);
+      expect((await fetch(`${app.origin}${path}`)).status).toBe(200);
+    }
+    for (const removed of ["/chat-1", "/chat-2", "/chat-6", "/chat1"]) {
+      expect((await fetch(`${app.origin}${removed}`)).status).toBe(404);
     }
 
-    // Both /chat-1..3 and /chat1..3 aliases render distinct variants with <julius-face>.
-    for (const n of [1, 2, 3]) {
-      const dash = await fetch(`${app.origin}/chat-${n}`);
-      expect(dash.status).toBe(200);
-      const html = await dash.text();
-      expect(html).toContain(`data-variant="${n}"`);
-      expect(html).toContain("<julius-face");
-      expect(html).toContain('src="/chat-ui.js"');
-      expect(html).toContain(`action="/chat-${n}"`);
-
-      const alias = await fetch(`${app.origin}/chat${n}`);
-      expect(alias.status).toBe(200);
-      expect(await alias.text()).toContain(`data-variant="${n}"`);
-    }
-
-    // Posting on /chat-2 redirects back to /chat-2#end and preserves the message.
-    const opened = await fetch(`${app.origin}/chat-2`);
+    // Default /chat renders Studio Stage with <julius-face>, Settings modal, and New chat button.
+    const opened = await fetch(`${app.origin}/chat`);
+    expect(opened.status).toBe(200);
     const cookie = opened.headers.get("Set-Cookie")!.split(";")[0]!;
-    const posted = await fetch(`${app.origin}/chat-2`, {
+    const initialHtml = await opened.text();
+    expect(initialHtml).toContain("<julius-face");
+    expect(initialHtml).toContain('src="/chat-ui.js"');
+    expect(initialHtml).toContain('data-omit-who="true"');
+    expect(initialHtml).toContain("data-settings-modal");
+    expect(initialHtml).toContain('action="/chat/new"');
+
+    // Send a message in the first thread.
+    const firstPost = await fetch(`${app.origin}/chat`, {
       method: "POST",
       redirect: "manual",
       headers: { Origin: app.origin, Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ message: "How is Dining?" }),
+      body: new URLSearchParams({ message: "First thread about Groceries" }),
     });
-    expect(posted.status).toBe(303);
-    expect(posted.headers.get("Location")).toBe("/chat-2#end");
-    const after = await (await fetch(`${app.origin}/chat-2`, { headers: { Cookie: cookie } })).text();
-    expect(after).toContain("How is Dining?");
+    expect(firstPost.status).toBe(303);
+    expect(firstPost.headers.get("Location")).toBe("/chat#end");
+
+    // Start a brand-new chat via POST /chat/new.
+    expect((await fetch(`${app.origin}/chat/new`, { method: "GET" })).status).toBe(405);
+    expect((await fetch(`${app.origin}/chat/new`, {
+      method: "POST",
+      headers: { Origin: "https://evil.example", Cookie: cookie },
+    })).status).toBe(403);
+
+    const created = await fetch(`${app.origin}/chat/new`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { Origin: app.origin, Cookie: cookie },
+    });
+    expect(created.status).toBe(303);
+    const secondHref = created.headers.get("Location")!;
+    expect(secondHref).toMatch(/^\/chat\?thread=[0-9a-f-]{36}$/);
+
+    // Clicking New chat again while the newest thread is still empty reuses it rather than spamming blanks.
+    const createdAgain = await fetch(`${app.origin}/chat/new`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { Origin: app.origin, Cookie: cookie },
+    });
+    expect(createdAgain.headers.get("Location")).toBe(secondHref);
+
+    // The new chat starts clean, lists the previous thread in the sidebar, and posts to its own thread URL.
+    const emptySecond = await (await fetch(`${app.origin}${secondHref}`, { headers: { Cookie: cookie } })).text();
+    expect(emptySecond).toContain("Ask about the money.");
+    expect(emptySecond).toContain("First thread about Groceries");
+    expect(emptySecond).toContain(`action="${secondHref}"`);
+
+    const secondPost = await fetch(`${app.origin}${secondHref}`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { Origin: app.origin, Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ message: "Second thread about Dining" }),
+    });
+    expect(secondPost.status).toBe(303);
+    expect(secondPost.headers.get("Location")).toBe(`${secondHref}#end`);
+
+    const afterSecond = await (await fetch(`${app.origin}${secondHref}`, { headers: { Cookie: cookie } })).text();
+    expect(afterSecond).toContain("Second thread about Dining");
+    expect(afterSecond).not.toContain('bubble-content">First thread about Groceries');
+    expect(afterSecond).not.toContain('<p class="who">Julius</p>');
+    expect(afterSecond).not.toContain('class="msg-avatar"');
+
+    // Another browser cannot read this browser's new web thread.
+    const stranger = await (await fetch(`${app.origin}${secondHref}`)).text();
+    expect(stranger).not.toContain("Second thread about Dining");
   } finally {
     await app.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("chat page has no duplicate desktop New chat button and renders rich shadcn UI elements safely", () => {
+  const richReply = [
+    "Corner Market is the biggest charge on the register.",
+    "",
+    "```tidbits",
+    "Top charge | USD 58.40 | Corner Market",
+    "Over budget | USD 23.45 | Groceries",
+    "Most room left | USD 45.00 | Dining",
+    "```",
+    "",
+    "| Payee | Date | Amount | Status |",
+    "| --- | --- | ---: | --- |",
+    "| Corner Market | 2026-11-25 | USD 58.40 | Over |",
+    "| Juniper Books | 2026-11-24 | USD 18.99 | No category |",
+    "",
+    "```chart",
+    "title: November spending",
+    "Corner Market | USD 58.40 | over",
+    "Juniper Books | USD 18.99 | neutral",
+    "Daybreak Cafe | USD 12.75 | neutral",
+    "```",
+    "",
+    "> **Groceries** is over by USD 23.45.",
+  ].join("\n");
+
+  const page = renderChat({
+    messages: [
+      { id: "1", role: "user", text: "Where did I spend the most?" },
+      { id: "2", role: "assistant", text: richReply },
+    ],
+    connection: "Local Ollama · mimo-v2.6:9b",
+  });
+
+  // Only one desktop rail button + one mobile-only button; none inside .canvas-head.
+  const canvasHead = page.slice(page.indexOf('<header class="canvas-head">'), page.indexOf("</header>") + 9);
+  expect(canvasHead).not.toContain("/chat/new");
+  expect(page.match(/action="\/chat\/new"/g)?.length).toBe(2);
+
+  // Rich shadcn UI slots render properly.
+  expect(page).toContain('data-slot="tidbits"');
+  expect(page).toContain('data-slot="tidbit-value">USD 58.40<');
+  expect(page).toContain('data-slot="table-wrap"');
+  expect(page).toContain('data-slot="table"');
+  expect(page).toContain('data-slot="badge" data-tone="over">Over<');
+  expect(page).toContain('data-slot="badge" data-tone="neutral">No category<');
+  expect(page).toContain('data-slot="chart"');
+  expect(page).toContain('data-slot="chart-bar"');
+  expect(page).toContain('data-slot="callout" data-tone="over"');
+  expect(page).toContain("<strong>Groceries</strong>");
+  expect(page).not.toContain("<script>");
+
+  // XSS inside tables, charts, tidbits, and callouts is always escaped.
+  const hostile = renderAssistantContent([
+    "| Item | Amount |",
+    "| --- | --- |",
+    "| <script>alert(1)</script> | USD 10.00 |",
+    "",
+    "```chart",
+    'title: <img src=x onerror=alert(1)>',
+    '<b>Bad</b> | USD 10.00 | over',
+    "```",
+    "",
+    "> <svg onload=alert(1)>",
+  ].join("\n"));
+  expect(hostile).not.toContain("<script>");
+  expect(hostile).not.toContain("<img");
+  expect(hostile).not.toContain("<svg");
+  expect(hostile).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+  expect(hostile).toContain("&lt;img src=x onerror=alert(1)&gt;");
+
+  // Unfenced chart/tidbits blocks emitted by smaller local models also render cleanly.
+  const unfenced = renderAssistantContent([
+    "chart",
+    "title: November categories",
+    "Groceries | $23.45 | over",
+    "Dining | $45.00 | left",
+    "",
+    "tidbits",
+    "Top charge | $58.40 | Corner Market",
+  ].join("\n"));
+  expect(unfenced).toContain('data-slot="chart"');
+  expect(unfenced).toContain("November categories");
+  expect(unfenced).toContain('data-slot="tidbits"');
+  expect(unfenced).toContain("Corner Market");
+
+  // Grounding for web chat allows rich blocks with verbatim FACTS numbers and rejects links, HTML, or invented numbers.
+  const facts = [
+    "Today is 2026-11-30. Budget month 2026-11.",
+    "Category Groceries: USD 23.45 over.",
+    "Category Dining: USD 45.00 left.",
+    "2026-11-25: USD 58.40 at Corner Market, Groceries.",
+    "2026-11-24: USD 18.99 at Juniper Books, no category.",
+    "2026-11-20: USD 12.75 at Daybreak Cafe, no category.",
+  ].join("\n");
+  expect(isGroundedThread(richReply, facts)).toBeTrue();
+  expect(isGroundedThread(`${richReply}\nTotal: USD 90.14`, facts)).toBeFalse();
+  expect(isGroundedThread("See https://example.com.", facts)).toBeFalse();
+  expect(isGroundedThread("<b>Groceries</b> is USD 23.45 over.", facts)).toBeFalse();
 });

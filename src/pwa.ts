@@ -510,35 +510,44 @@ import "/rig/julius-face.js";
     });
   }
 
-  // Prompt starter chips fill the input and immediately trigger Julius's thinking face.
+  // Prompt starter chips populate the input and submit immediately.
   for (const chip of document.querySelectorAll("[data-prompt-chip]")) {
     chip.addEventListener("click", () => {
-      if (!textarea || submitting) return;
+      if (!textarea || !form || submitting) return;
       const text = chip.getAttribute("data-prompt-chip") || "";
+      if (!text.trim()) return;
       textarea.value = text;
-      textarea.focus();
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      form.requestSubmit();
     });
   }
 
-  // Slide-out drawer toggle (used in Variation 1).
-  const drawer = document.querySelector("[data-drawer]");
-  const toggleDrawer = (open) => {
-    if (!drawer) return;
-    drawer.dataset.open = open ? "true" : "false";
-    drawer.setAttribute("aria-hidden", open ? "false" : "true");
-    for (const btn of document.querySelectorAll("[data-drawer-toggle]")) {
+  // Settings modal toggle.
+  const settings = document.querySelector("[data-settings-modal]");
+  const toggleSettings = (open) => {
+    if (!settings) return;
+    settings.dataset.open = open ? "true" : "false";
+    settings.setAttribute("aria-hidden", open ? "false" : "true");
+    for (const btn of document.querySelectorAll("[data-settings-toggle]")) {
       btn.setAttribute("aria-expanded", open ? "true" : "false");
     }
   };
-  for (const btn of document.querySelectorAll("[data-drawer-toggle]")) {
-    btn.addEventListener("click", () => toggleDrawer(drawer?.dataset.open !== "true"));
+  for (const btn of document.querySelectorAll("[data-settings-toggle]")) {
+    btn.addEventListener("click", () => toggleSettings(settings?.dataset.open !== "true"));
   }
-  for (const btn of document.querySelectorAll("[data-drawer-close]")) {
-    btn.addEventListener("click", () => toggleDrawer(false));
+  for (const btn of document.querySelectorAll("[data-settings-close]")) {
+    btn.addEventListener("click", () => toggleSettings(false));
   }
+  if (settings) {
+    settings.addEventListener("click", (event) => {
+      if (event.target === settings) toggleSettings(false);
+    });
+  }
+
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && drawer?.dataset.open === "true") toggleDrawer(false);
+    if (event.key === "Escape" && settings?.dataset.open === "true") {
+      toggleSettings(false);
+    }
   });
 
   // Optimistic thinking state while waiting for Ollama + Clef to answer.
@@ -585,9 +594,10 @@ import "/rig/julius-face.js";
         thinkingRow.className = "msg-enter thinking-row";
         thinkingRow.dataset.slot = "message";
         thinkingRow.dataset.align = "start";
+        const whoMarkup = root.dataset.omitWho === "true" ? "" : '<p class="who">Julius</p>';
         thinkingRow.innerHTML =
           '<div data-slot="message-content">' +
-          '<p class="who">Julius</p>' +
+          whoMarkup +
           '<div data-slot="bubble" class="thinking-bubble">' +
           '<span class="thinking-dots" aria-label="Julius is thinking"><i></i><i></i><i></i></span>' +
           '<span class="thinking-copy">Checking the ledger…</span>' +

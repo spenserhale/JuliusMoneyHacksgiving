@@ -7,9 +7,9 @@ import { postCatchUp, renderCatchUp, renderCatchUpDown } from "./catch-up-page";
 import { AppAuth, readLoginPost, renderLogin, safeNextPath } from "./auth";
 import { createRegisterSource, type Register, type RegisterSource } from "./box";
 import {
-  ChatLog, chatCookie, chatSession, connectionLabel, ownerReply, readChatPost, renderChat,
+  ChatLog, chatCookie, chatSession, connectionLabel, readChatPost, renderChat,
 } from "./chat";
-import { renderChatVariant, type ChatVariant } from "./chat-variants";
+import { ownerReply } from "./chat-reply";
 import { localOllamaURL, readConfig, type Config } from "./config";
 import type { Fetch } from "./http";
 import { Inbox, type BudgetReply } from "./inbox";
@@ -204,6 +204,18 @@ export function startServer(
     return chatSession(request.headers.get("Cookie")) ?? randomUUID();
   }
 
+  function resolveActiveThread(session: string, requestUrl?: string): { threadId: string; readOnly: boolean; explicitWeb: boolean } {
+    const requested = requestUrl ? new URL(requestUrl).searchParams.get("thread") : null;
+    if (requested && chat.isTelegram(requested)) {
+      return { threadId: requested, readOnly: true, explicitWeb: false };
+    }
+    if (requested && chat.isWebThreadOf(requested, session)) {
+      return { threadId: requested, readOnly: false, explicitWeb: requested !== session };
+    }
+    const latest = chat.latestWebThread(session);
+    return { threadId: latest, readOnly: false, explicitWeb: latest !== session };
+  }
+
   function chatPage(
     session: string,
     origin: string,
@@ -211,55 +223,57 @@ export function startServer(
     error?: string,
     draft?: string,
     requestUrl?: string,
-    variant?: ChatVariant,
-    actionPath = "/chat",
   ): Response {
-    const requested = requestUrl ? new URL(requestUrl).searchParams.get("thread") : null;
-    const active = requested && chat.isTelegram(requested) ? requested : session;
-    const shared = {
-      messages: chat.list(active),
+    const { threadId, readOnly, explicitWeb } = resolveActiveThread(session, requestUrl);
+    const formAction = explicitWeb ? `/chat?thread=${threadId}` : "/chat";
+    return textResponse(renderChat({
+      messages: chat.list(threadId),
       threads: chat.threadsFor(session),
-      activeId: active,
+      activeId: threadId,
+      defaultSessionId: session,
       connection: connectionLabel(config.ollama, config.decision),
       draft,
       error,
-      readOnly: active !== session,
+      readOnly,
+      formAction,
       ...pageOptions,
-    };
-    const html = variant
-      ? renderChatVariant({ ...shared, variant, actionPath })
-      : renderChat(shared);
-    return textResponse(html, status, {
+    }), status, {
       "Content-Type": "text/html; charset=utf-8",
       "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
     });
   }
 
-  async function postChat(request: Request, origin: string, variant?: ChatVariant, actionPath = "/chat"): Promise<Response> {
+  async function postChat(request: Request, origin: string): Promise<Response> {
     if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
     const session = browserSession(request);
     const parsed = await readChatPost(request);
-    if ("error" in parsed) return chatPage(session, origin, 400, parsed.error, parsed.draft, undefined, variant, actionPath);
+    if ("error" in parsed) return chatPage(session, origin, 400, parsed.error, parsed.draft, request.url);
 
-    const earlier = chat.list(session);
-    chat.append(session, "user", parsed.message);
+    const requested = new URL(request.url).searchParams.get("thread");
+    const targetThread = requested && chat.isWebThreadOf(requested, session)
+      ? requested
+      : chat.latestWebThread(session);
+
+    const earlier = chat.list(targetThread);
+    chat.append(targetThread, "user", parsed.message, session);
     let facts: string | undefined;
-    let openCount = 0;
+    let registerFailed = false;
     try {
       const { budget } = await readRegister();
-      const open = inbox.openCards(personId);
-      openCount = open.length;
-      if (budget) facts = chatFacts(budget, config.today(), open);
+      if (budget) facts = chatFacts(budget, config.today(), inbox.openCards(personId));
     } catch {
+      registerFailed = true;
       console.error("Register source read failed.");
     }
-    const reply = await ownerReply({
-      voice, judge, facts, openCount, question: parsed.message,
-      history: earlier.map(({ role, text }) => ({ role, content: text })),
+    const replies = await ownerReply({
+      voice, ollama: config.ollama, facts, registerFailed, sprite: config.mode === "sprite", question: parsed.message,
+      // A model that reads its own error messages starts repeating them.
+      history: earlier.flatMap(({ role, text }) => role === "notice" ? [] : [{ role, content: text }]),
     });
-    chat.append(session, "assistant", reply);
+    for (const { role, text } of replies) chat.append(targetThread, role, text, session);
+    const location = targetThread === session ? "/chat#end" : `/chat?thread=${targetThread}#end`;
     return textResponse("", 303, {
-      Location: `${actionPath}#end`,
+      Location: location,
       "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
     });
   }
@@ -540,23 +554,22 @@ export function startServer(
           });
         }
 
+        if (url.pathname === "/chat/new") {
+          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "POST" });
+          if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+          const session = browserSession(request);
+          const threadId = chat.createWebThread(session);
+          return textResponse("", 303, {
+            Location: `/chat?thread=${threadId}`,
+            "Set-Cookie": chatCookie(session, origin.startsWith("https://")),
+          });
+        }
+
         if (url.pathname === "/chat") {
           if (request.method === "GET") return chatPage(browserSession(request), origin, 200, undefined, undefined, request.url);
           if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
           listener.timeout(request, 120);
           return postChat(request, origin);
-        }
-
-        const chatVariantMatch = url.pathname.match(/^\/chat-?([123])$/);
-        if (chatVariantMatch) {
-          const variant = Number(chatVariantMatch[1]) as ChatVariant;
-          const canonicalPath = `/chat-${variant}`;
-          if (request.method === "GET") {
-            return chatPage(browserSession(request), origin, 200, undefined, undefined, request.url, variant, canonicalPath);
-          }
-          if (request.method !== "POST") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
-          listener.timeout(request, 120);
-          return postChat(request, origin, variant, canonicalPath);
         }
 
         const budgetReply = url.pathname.match(/^\/budget\/([a-f\d-]{36})$/);

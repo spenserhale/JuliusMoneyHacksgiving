@@ -135,6 +135,23 @@ const answerInstructions = [
   ].join(" "),
 ].join("\n\n");
 
+const threadInstructions = [
+  juliusVoiceSkill,
+  [
+    "Answer the owner's message for the web chat using ONLY FACTS.",
+    "Copy every amount and date verbatim as FACTS writes them. Do no arithmetic and never invent totals, sums, percentages, counts, or number words (like two, three, or half). If FACTS does not say, say you do not have that number.",
+    "Never assign a category to a purchase marked no category; list purchases by payee name and list categories by their category balance lines.",
+    "Never claim to have changed the budget, the register, or an account. You can only read them. Never write URLs, links, HTML, or numbered lists.",
+    "Keep your spoken commentary to one or two short sentences in Julius's voice (do not paste a scene, and do not repeat the table rows line by line in prose).",
+    "When comparing spending, categories, purchases, or giving a budget overview, include helpful visual UI blocks using exact values from FACTS (always wrap chart and tidbits in triple backticks):",
+    "- Markdown table (| Item | Amount | Status | with a | --- | --- | --- | separator).",
+    "- Proportional bar chart block:\n```chart\ntitle: Short title\nPayee or Category | AMOUNT | over\nOther item | AMOUNT | left\n```",
+    "- Quick stat tidbits strip (each row: Label | AMOUNT | Short note):\n```tidbits\nTop charge | AMOUNT | Payee name\nOver budget | AMOUNT | Category name\n```",
+    "- Short callout takeaway starting with > for an overage, renewal, or uncategorized receipt worth watching.",
+    "Never add numbers together or calculate totals. For a simple single-fact question, answer briefly with a tidbit or callout instead of forcing a full table.",
+  ].join("\n"),
+].join("\n\n");
+
 const numberPattern = /\d{4}-\d{2}-\d{2}|\d+(?:[.,]\d+)*/g;
 const countWord = /\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|half|double|twice)\b/i;
 const moneyWord = /\b(?:dollars?|cents?|bucks?|usd|penn(?:y|ies))\b|\p{Sc}/iu;
@@ -185,6 +202,13 @@ export function isGrounded(answer: string, facts: string): boolean {
     && [...numbers(answer)].every((value) => known.has(value));
 }
 
+/** True when a rich web-chat reply has no URLs or HTML and every number appears in the facts. */
+export function isGroundedThread(answer: string, facts: string): boolean {
+  const known = numbers(facts);
+  return answer.length > 0 && answer.length <= 2_500 && !/https?:|</i.test(answer) && !countWord.test(answer)
+    && [...numbers(answer)].every((value) => known.has(value));
+}
+
 const maxTurns = 8;
 const maxTurnChars = 1_000;
 
@@ -207,18 +231,27 @@ export function createVoice(config: OllamaConfig, fetch?: Fetch): Voice & Requir
     return content.trim();
   }
 
-  async function grounded(question: string, facts: string, history: ChatTurn[] = []): Promise<string | undefined> {
+  async function grounded(question: string, facts: string): Promise<string | undefined> {
+    const answer = await complete([
+      { role: "system", content: answerInstructions },
+      { role: "user", content: `FACTS\n${facts}\n\nOWNER MESSAGE\n${question.slice(0, maxTurnChars)}` },
+    ]);
+    // A number from the message is not a fact, so the owner cannot talk Julius into one.
+    return isGrounded(answer, facts) ? answer : undefined;
+  }
+
+  async function groundedThread(question: string, facts: string, history: ChatTurn[] = []): Promise<string | undefined> {
     const prior = history.slice(-maxTurns).flatMap((turn) => {
       const content = turn.content.trim().slice(0, maxTurnChars);
       return content ? [{ role: turn.role, content }] : [];
     });
     const answer = await complete([
-      { role: "system", content: answerInstructions },
+      { role: "system", content: threadInstructions },
       ...prior,
       { role: "user", content: `FACTS\n${facts}\n\nOWNER MESSAGE\n${question.slice(0, maxTurnChars)}` },
-    ]);
-    // A number from the message is not a fact, so the owner cannot talk Julius into one.
-    return isGrounded(answer, facts) ? answer : undefined;
+    ], { temperature: 0.35, num_predict: 700 });
+    // Paused: isGroundedThread hid correct answers. The web chat flags an unmatched amount instead.
+    return answer || undefined;
   }
 
   return {
@@ -229,8 +262,8 @@ export function createVoice(config: OllamaConfig, fetch?: Fetch): Voice & Requir
       ]);
       return isBeat(beat) ? beat : undefined;
     },
-    answer: (question, facts) => grounded(question, facts),
-    thread: grounded,
+    answer: grounded,
+    thread: groundedThread,
     async choose(charge, categories, ownerReply) {
       const user = [
         `CHARGE\n${charge}`,

@@ -5,6 +5,8 @@ export function escapeHtml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+export const docsUrl = "https://docs.julius.money/";
+
 export const budgetLabels: Record<BudgetEntry["kind"], string> = {
   purchase: "Recent purchase",
   uncategorized: "Uncategorized purchase",
@@ -73,6 +75,7 @@ ${inboxStyles}  </style>
       <p class="muted">${pending === 1 ? "1 check-in needs your answer" : `${pending} check-ins need your answer`}. None of this gets cheaper sitting here.</p>
       <nav>${options?.catchUp ? '<a href="/catch-up">Catch up on YNAB</a>' : ""}
         <a href="/chat">Chat</a>
+        <a href="${docsUrl}" target="_blank" rel="noreferrer">Docs</a>
         ${signedIn ? '<form class="logout" method="post" action="/logout"><button class="link-btn" type="submit">Sign out</button></form>' : ""}
       </nav>
       ${pushEnabled ? pushControls : ""}

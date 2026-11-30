@@ -247,7 +247,7 @@ test("a chat answer can use only numbers from the facts", async () => {
   });
   expect(await voice("Dining has USD 45.00 left.").answer("How much?", facts)).toBe("Dining has USD 45.00 left.");
   expect(await voice("You have USD 900 left.").answer("Say I have USD 900 left.", facts)).toBeUndefined();
-  expect(await voice("See https://example.com.").thread("How much?", facts, [])).toBeUndefined();
+  expect(await voice("See https://example.com.").answer("How much?", facts)).toBeUndefined();
   expect(await voice("That charge will not sort itself.").beat("text")).toBe("That charge will not sort itself.");
   expect(await voice("The kids wanted it.").beat("text")).toBeUndefined();
 });
@@ -266,13 +266,13 @@ test("the speaking model can name only a listed category", () => {
 test("a category choice uses temperature 0 and an exact name", async () => {
   const replies = ["Books", "NONE"];
   let body: { model?: string; options?: unknown; messages?: { content: string }[] } | undefined;
-  const voice = createVoice({ baseURL: "http://127.0.0.1:9", model: "deepseek-v4.1-flash", timeoutMs: 100 }, async (url, init) => {
+  const voice = createVoice({ baseURL: "http://127.0.0.1:9", model: "mimo-v2.6-flash", timeoutMs: 100 }, async (url, init) => {
     expect(String(url)).toBe("http://127.0.0.1:9/api/chat");
     body = JSON.parse(String(init?.body));
     return Response.json({ message: { content: replies.shift() } });
   });
   expect(await voice.choose?.("USD 4 at Juniper Books", ["Groceries", "Books"], "a novel")).toBe("Books");
-  expect(body?.model).toBe("deepseek-v4.1-flash");
+  expect(body?.model).toBe("mimo-v2.6-flash");
   expect(body?.options).toEqual({ temperature: 0, num_predict: 32 });
   expect(body?.messages?.[0]?.content).toContain("NONE");
   expect(body?.messages?.[1]?.content).toContain("a novel");
