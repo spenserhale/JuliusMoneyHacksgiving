@@ -1,0 +1,30 @@
+name = "julius-money-hacksgiving"
+main = "src/public-demo/worker.ts"
+compatibility_date = "2026-01-15"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+
+[vars]
+PUBLIC_DEMO_UPSTREAM = "https://julius-hacksgiving-bs4us.sprites.app"
+
+[[routes]]
+pattern = "hacksgiving.julius.money"
+custom_domain = true
+
+[assets]
+directory = "./dist/public-demo"
+binding = "ASSETS"
+html_handling = "none"
+run_worker_first = true
+
+# Local Wrangler preview uses the bundled fixture and its own bindings.
+[env.fixture]
+routes = []
+vars = {}
+
+[env.fixture.assets]
+directory = "./dist/public-demo"
+binding = "ASSETS"
+html_handling = "none"
+run_worker_first = true

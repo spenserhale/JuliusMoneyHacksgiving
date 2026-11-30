@@ -16,10 +16,13 @@ interface Sent {
   messageId?: number;
 }
 
-/** A fake Bot API, TypeSafe, and Ollama on loopback. */
+/** A fake Bot API, decision model, and Ollama on loopback. */
 function fakeProviders() {
   const sent: Sent[] = [];
-  const state = { failAfter: Infinity, beat: "That charge will not sort itself.", invents: 0.02, providersDown: false };
+  const state = {
+    failAfter: Infinity, beat: "That charge will not sort itself.", invents: 0.02, providersDown: false,
+    fits: 0.9, books: 0.92, groceries: 0.04, choice: "",
+  };
   let nextMessage = 100;
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
@@ -34,13 +37,19 @@ function fakeProviders() {
         return Response.json({ ok: true, result: messageId ? { message_id: messageId } : true });
       }
       if (state.providersDown) return new Response("down", { status: 503 });
-      if (pathname === "/ollama/api/chat") return Response.json({ message: { content: state.beat } });
+      if (pathname === "/ollama/api/chat") {
+        const system = String(body.messages?.[0]?.content ?? "");
+        const content = system.includes("copied exactly") ? (state.choice || "NONE") : state.beat;
+        return Response.json({ message: { content } });
+      }
       const { questions } = body;
       if (questions.invents) return Response.json({ answers: { invents: { noul: state.invents } } });
       const names = Object.entries(questions.category.criteria as Record<string, string>);
       return Response.json({ answers: {
-        category: { probabilities: Object.fromEntries(names.map(([key, name]) => [key, name === "Books" ? 0.92 : 0.04])) },
-        fits: { noul: 0.9 },
+        category: { probabilities: Object.fromEntries(names.map(([key, name]) => [
+          key, name === "Books" ? state.books : name === "Groceries" ? state.groceries : 0.04,
+        ])) },
+        fits: { noul: state.fits },
       } });
     },
   });
@@ -64,7 +73,7 @@ async function harness(run: (context: {
   const config = {
     ...readConfig({ PORT: "0", STATE_DB: join(directory, "inbox.sqlite") }),
     telegram: { baseURL: `${fake.base}/telegram`, chatId: String(owner), webhookSecret: secret },
-    typesafe: { baseURL: fake.base, model: "jev-latest" },
+    decision: { provider: "typesafe", baseURL: fake.base, model: "jev-latest", timeoutMs: 2_000 },
     ollama: { baseURL: `${fake.base}/ollama`, model: "m", timeoutMs: 2_000 },
     ...changes,
   } as Config;
@@ -104,7 +113,7 @@ const inboxOf = <T>({ statePath }: Config, read: (inbox: Inbox) => T): T => {
   try { return read(inbox); } finally { inbox.close(); }
 };
 
-test("a wake sends each card with its buttons, a Jev suggestion, and an Ollama beat", () => harness(async ({ fake, wake, cards }) => {
+test("a wake sends each card with its buttons, a category suggestion, and an Ollama beat", () => harness(async ({ fake, wake, cards }) => {
   expect(await wake()).toEqual({ created: 5, reachout: "sent" });
   expect(fake.sent[0]!.body.text).toBe("Julius here. I've got 5 check-ins, and none of this gets cheaper sitting here.");
   expect(cards()).toHaveLength(5);
@@ -130,7 +139,29 @@ test("provider failures fall back to the template and an unranked category list"
   expect(buttons(books).map(({ text }) => text)).toEqual(["Groceries", "Dining", "Books", "Acknowledge"]);
 }));
 
-test("a beat that Jev says invents a fact is dropped", () => harness(async ({ fake, wake, cards }) => {
+test("a low-confidence decision lets the speaking model name one category with no percentage", () => harness(async ({ fake, wake, cards }) => {
+  Object.assign(fake.state, { fits: 0.4, books: 0.2, groceries: 0.55, choice: "Books" });
+  await wake();
+  expect(buttons(about(cards(), "Juniper Books")).map(({ text }) => text)).toEqual(["Books", "Groceries", "Dining", "Acknowledge"]);
+}));
+
+test("the speaking model declining leaves the decision model's ranked list", () => harness(async ({ fake, wake, cards }) => {
+  Object.assign(fake.state, { fits: 0.4, books: 0.2, groceries: 0.55, choice: "NONE" });
+  await wake();
+  expect(buttons(about(cards(), "Juniper Books")).map(({ text }) => text)).toEqual(["Groceries", "Books", "Dining", "Acknowledge"]);
+}));
+
+test("a written reply files the speaking model's category when the decision model is unsure", () => harness(async ({ fake, wake, cards, say, config }) => {
+  Object.assign(fake.state, { fits: 0.4, books: 0.2, groceries: 0.55, choice: "Dining" });
+  await wake();
+  await say(1, "it was lunch", about(cards(), "Juniper Books").messageId);
+  expect(fake.sent.at(-1)!.body.text).toBe("Wrote it down. Suggested category: Dining.");
+  inboxOf(config, (inbox) => {
+    expect(inbox.listBudget("owner").find(({ text }) => text.includes("Juniper"))).toMatchObject({ category: "Dining" });
+  });
+}));
+
+test("a beat that the decision model says invents a fact is dropped", () => harness(async ({ fake, wake, cards }) => {
   fake.state.invents = 0.6;
   await wake();
   expect(about(cards(), "Corner Market on 2026-11-25. Somebody").body.text).toContain("Somebody has to answer for this one.");
@@ -161,7 +192,7 @@ test("answers survive a restart, a resent update, and a second press", () => har
   });
 }));
 
-test("a reply to a card is saved as the reason, with Jev's category", () => harness(async ({ wake, cards, say, config, fake }) => {
+test("a reply to a card is saved as the reason, with the decision model's category", () => harness(async ({ wake, cards, say, config, fake }) => {
   await wake();
   await say(1, "novels for the book club", about(cards(), "Daybreak Cafe").messageId);
   expect(fake.sent.at(-1)!.body.text).toBe("Wrote it down. Suggested category: Books.");

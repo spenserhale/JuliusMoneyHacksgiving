@@ -8,6 +8,7 @@
         "@julius-money/adapters": "workspace:*",
         "@julius-money/core": "workspace:*",
         "@julius-money/operator": "workspace:*",
+        "@julius-money/ynab": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "^1.3.0",
@@ -35,6 +36,14 @@
         "@types/bun": "1.4.5",
       },
     },
+    "vendor/sdk/ynab": {
+      "name": "@julius-money/ynab",
+      "version": "0.0.1",
+      "dependencies": {
+        "@julius-money/adapters": "workspace:*",
+        "@julius-money/core": "workspace:*",
+      },
+    },
   },
   "packages": {
     "@julius-money/adapters": ["@julius-money/adapters@workspace:vendor/sdk/adapters"],
@@ -42,6 +51,8 @@
     "@julius-money/core": ["@julius-money/core@workspace:vendor/sdk/core"],
 
     "@julius-money/operator": ["@julius-money/operator@workspace:vendor/sdk/operator"],
+
+    "@julius-money/ynab": ["@julius-money/ynab@workspace:vendor/sdk/ynab"],
 
     "@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
 

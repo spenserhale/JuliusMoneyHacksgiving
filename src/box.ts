@@ -1,19 +1,41 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { RenewalSource } from "@julius-money/adapters";
+import { createBudgetFileSource, type BudgetSource, type RenewalSource } from "@julius-money/adapters";
+import { createYnabBudgetSource } from "@julius-money/ynab";
 import type { Config } from "./config";
 import { parseRegister, type Register } from "./register";
 
 export type { Register } from "./register";
 
 export function createRegisterSource(config: Config): RegisterSource {
-  return config.mode === "local"
+  const fetchFile = (url: string, init: RequestInit) => fetch(url, { ...init, signal: AbortSignal.timeout(10_000) });
+  const register = config.mode === "local"
     ? createFixtureSource({ path: config.registerPath })
-    : createBoxSource({
-      ...config.box,
-      fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(10_000) }),
+    : createBoxSource({ connectionId: config.box.connectionId, fileId: config.box.fileId, fetch: fetchFile });
+  const budget = budgetSource(config, fetchFile);
+  if (!budget) return register;
+  // Categories live in the budget file. The register keeps renewals only.
+  return withRenewals(register.sourceId, async () => {
+    const { notices } = await register.readRegister();
+    return { notices, budget: await budget.readBudget(config.today().slice(0, 7)) };
+  });
+}
+
+function budgetSource(config: Config, fetchFile: FetchFile): BudgetSource | undefined {
+  if (config.mode === "local") {
+    return config.budgetPath ? createBudgetFixtureSource({ path: config.budgetPath }) : undefined;
+  }
+  if (config.ynab) {
+    return createYnabBudgetSource({
+      ...config.ynab,
+      fetch: (url, init) => fetchFile(url, init),
     });
+  }
+  const { budgetFileId } = config.box;
+  return budgetFileId
+    ? createBoxBudgetSource({ connectionId: config.box.connectionId, fileId: budgetFileId, fetch: fetchFile })
+    : undefined;
 }
 
 export interface RegisterSource extends RenewalSource {
@@ -36,30 +58,36 @@ export function createBoxSource({
   fileId,
   fetch: fetchFile = globalThis.fetch,
 }: BoxSourceOptions): RegisterSource {
-  if (!identifier.test(connectionId)) throw new TypeError("Invalid Sprites connection ID");
-  if (!/^\d+$/.test(fileId)) throw new TypeError("Invalid Box file ID");
-
-  const gatewayURL = `https://api.sprites.dev/v1/gateway/box/${connectionId}/2.0/files/${fileId}/content`;
+  requireBoxFile(connectionId, fileId);
   const evidenceFile = `https://app.box.com/file/${fileId}`;
   return withRenewals(`box:${connectionId}:${fileId}`, async () => {
-    let stage = "Box gateway";
-    let response = await requestFile(fetchFile, gatewayURL, stage);
-    if (response.status === 302) {
-      const location = response.headers.get("location");
-      discardBody(response);
-      stage = "Box download";
-      response = await requestFile(fetchFile, boxDownloadURL(location), stage);
-    }
-
-    if (response.status !== 200) {
-      discardBody(response);
-      throw new Error(`${stage} returned HTTP ${response.status}`);
-    }
-
-    const content = await response.text().catch(() => {
-      throw new Error(`Could not read ${stage} response`);
-    });
+    const content = await downloadBoxFile(fetchFile, connectionId, fileId);
     return parseRegister(content, evidenceFile);
+  });
+}
+
+/** A standard or custom budget file in Box. The connection is the same Sprite Box connector as the register. */
+export function createBoxBudgetSource({
+  connectionId,
+  fileId,
+  fetch: fetchFile = globalThis.fetch,
+}: BoxSourceOptions): BudgetSource {
+  requireBoxFile(connectionId, fileId);
+  return createBudgetFileSource({
+    sourceId: `box-budget:${connectionId}:${fileId}`,
+    readText: () => downloadBoxFile(fetchFile, connectionId, fileId),
+  });
+}
+
+export function createBudgetFixtureSource({ path }: { path: string | URL }): BudgetSource {
+  const file = typeof path === "string" ? pathToFileURL(resolve(path)) : new URL(path);
+  return createBudgetFileSource({
+    sourceId: "budget-file:" + file.href,
+    async readText() {
+      return readFile(file, "utf8").catch(() => {
+        throw new Error("Could not read budget file");
+      });
+    },
   });
 }
 
@@ -82,6 +110,30 @@ function withRenewals(sourceId: string, readRegister: () => Promise<Register>): 
       return (await readRegister()).notices;
     },
   };
+}
+
+function requireBoxFile(connectionId: string, fileId: string): void {
+  if (!identifier.test(connectionId)) throw new TypeError("Invalid Sprites connection ID");
+  if (!/^\d+$/.test(fileId)) throw new TypeError("Invalid Box file ID");
+}
+
+async function downloadBoxFile(fetchFile: FetchFile, connectionId: string, fileId: string): Promise<string> {
+  const gatewayURL = `https://api.sprites.dev/v1/gateway/box/${connectionId}/2.0/files/${fileId}/content`;
+  let stage = "Box gateway";
+  let response = await requestFile(fetchFile, gatewayURL, stage);
+  if (response.status === 302) {
+    const location = response.headers.get("location");
+    discardBody(response);
+    stage = "Box download";
+    response = await requestFile(fetchFile, boxDownloadURL(location), stage);
+  }
+  if (response.status !== 200) {
+    discardBody(response);
+    throw new Error(`${stage} returned HTTP ${response.status}`);
+  }
+  return response.text().catch(() => {
+    throw new Error(`Could not read ${stage} response`);
+  });
 }
 
 async function requestFile(fetchFile: FetchFile, url: string, stage: string): Promise<Response> {

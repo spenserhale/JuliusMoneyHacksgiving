@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Judge, TypeSafeConfig } from "./typesafe";
+import type { DecisionConfig, Judge } from "./decision";
 import type { ChatTurn, OllamaConfig, Voice } from "./ollama";
 import { escapeHtml } from "./page";
 
@@ -23,17 +23,17 @@ const maxQuestion = 1_000;
 const maxStored = 100;
 
 /** Names the Ollama and decision connections without exposing a key or a gateway URL. */
-export function connectionLabel(ollama?: OllamaConfig, typesafe?: TypeSafeConfig): string {
+export function connectionLabel(ollama?: OllamaConfig, decision?: DecisionConfig): string {
   const brain = !ollama ? "Ollama is not connected"
     : ollama.baseURL === "https://ollama.com" ? `Ollama Cloud · ${ollama.model}`
     : ollama.baseURL.startsWith("https://api.sprites.dev/v1/gateway/") ? `Ollama connector · ${ollama.model}`
     : `Local Ollama · ${ollama.model}`;
-  if (!typesafe) return brain;
-  const judge = typesafe.baseURL.startsWith("https://api.sprites.dev/v1/gateway/")
-    ? `Decision connector · ${typesafe.model}`
-    : typesafe.baseURL === "https://api.typesafe.ai"
-      ? `TypeSafe · ${typesafe.model}`
-      : `Decision · ${typesafe.model}`;
+  if (!decision) return brain;
+  const judge = decision.baseURL.startsWith("https://api.sprites.dev/v1/gateway/")
+    ? `Decision connector · ${decision.model}`
+    : decision.provider === "typesafe"
+      ? `TypeSafe · ${decision.model}`
+      : `Decision · ${decision.model}`;
   return `${brain} · ${judge}`;
 }
 
@@ -60,7 +60,9 @@ export async function ownerReply({
   const fallback = fallbackReply(openCount);
   if (!voice || !facts) return fallback;
   try {
-    const answer = await voice.thread(question, facts, history);
+    const answer = voice.thread
+      ? await voice.thread(question, facts, history)
+      : await voice.answer(question, facts);
     if (answer && (!judge || await judge.supports(facts, answer))) return answer;
   } catch {
     console.error("Web chat reply failed. Using the fallback.");

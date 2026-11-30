@@ -268,12 +268,13 @@ test("local dev auto-connects to Qwen 27B for brain and Clef for decision when i
     model: "qwen3.8:27b-mlx",
     timeoutMs: 45_000,
   });
-  expect(autoConfig.typesafe).toEqual({
+  expect(autoConfig.decision).toEqual({
+    provider: "ollama-local",
     baseURL: "http://127.0.0.1:11434",
     model: "clef:latest",
     timeoutMs: 45_000,
   });
-  expect(connectionLabel(autoConfig.ollama, autoConfig.typesafe))
+  expect(connectionLabel(autoConfig.ollama, autoConfig.decision))
     .toBe("Local Ollama · qwen3.8:27b-mlx · Decision · clef:latest");
 
   // Falls back to smallest completion model when Qwen 27B is not installed.
@@ -286,16 +287,16 @@ test("local dev auto-connects to Qwen 27B for brain and Clef for decision when i
   });
   expect(readConfig(await resolveLocalOllamaEnv({}, withoutQwen)).ollama?.model).toBe("fast-chat:8b");
 
-  // Respects explicit OLLAMA_MODEL, OLLAMA_MODE=off, and rejects non-loopback TYPESAFE_URL.
+  // Respects explicit OLLAMA_MODEL, OLLAMA_MODE=off, and DECISION_PROVIDER=off.
   expect((await resolveLocalOllamaEnv({ OLLAMA_MODEL: "custom:1b" }, withQwenAndClef)).OLLAMA_MODEL).toBe("custom:1b");
   expect(readConfig(await resolveLocalOllamaEnv({ OLLAMA_MODE: "off" }, withQwenAndClef)).ollama).toBeUndefined();
-  expect(readConfig(await resolveLocalOllamaEnv({ OLLAMA_MODE: "off" }, withQwenAndClef)).typesafe).toBeUndefined();
-  expect(() => readConfig({ TYPESAFE_URL: "https://evil.example", TYPESAFE_MODEL: "clef:latest" })).toThrow("loopback");
+  expect(readConfig(await resolveLocalOllamaEnv({ OLLAMA_MODE: "off" }, withQwenAndClef)).decision).toBeUndefined();
+  expect(readConfig(await resolveLocalOllamaEnv({ DECISION_PROVIDER: "off" }, withQwenAndClef)).decision).toBeUndefined();
 
   // Gracefully stays unconnected when local Ollama is down.
   const downEnv = await resolveLocalOllamaEnv({}, async () => { throw new Error("ECONNREFUSED"); });
   expect(readConfig(downEnv).ollama).toBeUndefined();
-  expect(readConfig(downEnv).typesafe).toBeUndefined();
+  expect(readConfig(downEnv).decision).toBeUndefined();
 });
 
 test("chat variations 1, 2, and 3 render the animated Julius face rig and post back to their own route", async () => {

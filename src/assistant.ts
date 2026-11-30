@@ -2,11 +2,12 @@ import type { BudgetSnapshot } from "@julius-money/core";
 import type { Register } from "./box";
 import type { ChatLog } from "./chat";
 import type { Config } from "./config";
+import { createJudge, suggestion, type CategoryDecision, type Judge } from "./decision";
 import type { Card, CardNote, Inbox } from "./inbox";
 import { createVoice, speak, type Voice } from "./ollama";
+import { receiptOf } from "./similar";
 import { nudge } from "./reachout";
 import { createTelegram, type Button, type TelegramConfig, type TelegramUpdate } from "./telegram";
-import { clearYes, createJudge, type Judge } from "./typesafe";
 
 interface AssistantOptions {
   inbox: Inbox;
@@ -23,7 +24,7 @@ interface AssistantOptions {
 
 export function assistantProviders(config: Config) {
   return {
-    judge: config.typesafe && createJudge(config.typesafe),
+    judge: config.decision && createJudge(config.decision),
     voice: config.ollama && createVoice(config.ollama),
   };
 }
@@ -80,11 +81,23 @@ export function chatFacts({ currency, month, categories, transactions }: BudgetS
 export function createAssistant({
   inbox, personId, telegram: { baseURL, chatId }, judge, voice, readRegister, wake, transcript,
 }: AssistantOptions, today: () => string, telegram = createTelegram(baseURL)) {
-  /** Ollama writes the spoken sentence and Jev, when configured, rejects one that invents a fact. */
+  /** The speaking model names one listed category only after a real decision missed 70%. */
+  async function namedByBrain(charge: string, decision: CategoryDecision | undefined | void, ownerReply?: string): Promise<string | undefined> {
+    if (!decision || suggestion(decision) || !voice?.choose) return undefined;
+    try {
+      return await voice.choose(charge, decision.ranked.map(({ name }) => name), ownerReply);
+    } catch {
+      console.error("Category escalation failed. Keeping the decision model's list.");
+      return undefined;
+    }
+  }
+
+  /** Ollama writes the spoken sentence and the decision model, when configured, rejects one that invents a fact. */
   async function phrase({ kind, text }: Card): Promise<string | null> {
     try {
-      const beat = await voice?.beat(text);
-      if (!beat || (judge && !await judge.supports(text, beat))) return null;
+      const receipt = receiptOf(text);
+      const beat = await voice?.beat(receipt);
+      if (!beat || (judge && !await judge.supports(receipt, beat))) return null;
       return speak(kind, text, beat) ?? null;
     } catch {
       console.error("Phrasing failed. Using the template.");
@@ -101,14 +114,15 @@ export function createAssistant({
     const [spoken, decision] = await Promise.all([
       phrase(card),
       asksCategory ? judge?.decide(card.text, categoryNames).catch(() => {
-        console.error("TypeSafe decision failed. Listing categories without a suggestion.");
+        console.error("Category decision failed. Listing categories without a suggestion.");
       }) : undefined,
     ]);
-    const top = decision && decision.fits > clearYes ? decision.ranked[0] : undefined;
+    const picked = await namedByBrain(card.text, decision);
+    const ranked = decision?.ranked.map(({ name }) => name);
     const note = {
       spoken,
-      categories: decision?.ranked.map(({ name }) => name) ?? categoryNames,
-      confidence: top && top.probability > clearYes ? top.probability : null,
+      categories: picked && ranked ? [picked, ...ranked.filter((name) => name !== picked)] : ranked ?? categoryNames,
+      confidence: suggestion(decision)?.probability ?? null,
     };
     inbox.saveNote(card, note);
     return note;
@@ -187,8 +201,8 @@ export function createAssistant({
     if (needsCategory.has(card.kind)) {
       const exact = categories.find((name) => name.toLowerCase() === text.toLowerCase());
       const decision = exact ? undefined : await judge?.decide(card.text, categories, text).catch(() => undefined);
-      const top = decision?.ranked[0];
-      category = exact ?? (decision && top && decision.fits > clearYes && top.probability > clearYes ? top.name : "");
+      const picked = exact ? undefined : await namedByBrain(card.text, decision, text);
+      category = exact ?? suggestion(decision)?.name ?? picked ?? "";
     }
     inbox.answerBudget(personId, card.id, { action: "answer", rationale: text.slice(0, 1000), category: category.slice(0, 120) });
     return category ? `${savedLabel} Suggested category: ${category}.` : savedLabel;

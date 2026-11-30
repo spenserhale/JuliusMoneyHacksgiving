@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createBoxSource, createFixtureSource } from "../src/box";
+import { createBoxBudgetSource, createBoxSource, createBudgetFixtureSource, createFixtureSource, createRegisterSource } from "../src/box";
+import { readConfig } from "../src/config";
 
 const fixture = new URL("../fixtures/accounts.json", import.meta.url);
 const options = { connectionId: "conn_demo", fileId: "123456" };
@@ -201,5 +202,104 @@ describe("Box Sprites source", () => {
   test("rejects invalid connection and file IDs", () => {
     expect(() => createBoxSource({ ...options, connectionId: ".." })).toThrow("Invalid Sprites connection ID");
     expect(() => createBoxSource({ ...options, fileId: "accounts.json" })).toThrow("Invalid Box file ID");
+  });
+});
+
+describe("Box budget file", () => {
+  const budgetGateway = "https://api.sprites.dev/v1/gateway/box/conn_demo/2.0/files/789/content";
+  const custom = {
+    kind: "custom",
+    currency: "USD",
+    categories: [{ id: "transit", name: "Transit", monthlyMinor: 12000 }],
+  };
+
+  test("downloads a custom category list through the same connector", async () => {
+    const calls: string[] = [];
+    const source = createBoxBudgetSource({
+      connectionId: "conn_demo",
+      fileId: "789",
+      fetch: async (url, init) => {
+        calls.push(url);
+        expect(init).toEqual({ method: "GET", credentials: "omit", redirect: "manual" });
+        if (url === budgetGateway) return new Response(null, { status: 302, headers: { location: downloadURL } });
+        return Response.json(custom);
+      },
+    });
+    expect(source.sourceId).toBe("box-budget:conn_demo:789");
+    expect(await source.readBudget("2026-11")).toEqual({
+      currency: "USD",
+      month: "2026-11",
+      transactions: [],
+      categories: [{ id: "transit", name: "Transit", availableMinor: 12000 }],
+    });
+    expect(calls).toEqual([budgetGateway, downloadURL]);
+  });
+
+  test("a configured budget file replaces the budget inside the register", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "julius-budget-file-"));
+    const registerPath = join(directory, "accounts.json");
+    const budgetPath = join(directory, "budget.json");
+    try {
+      await writeFile(registerPath, JSON.stringify({
+        accounts: [account],
+        budget: { currency: "USD", month: "2026-11", transactions: [], categories: [
+          { id: "old", name: "Old Category", availableMinor: 1 },
+        ] },
+      }));
+      await writeFile(budgetPath, JSON.stringify(custom));
+      const source = createRegisterSource(readConfig({
+        REGISTER_PATH: registerPath,
+        BUDGET_PATH: budgetPath,
+        AS_OF: "2026-11-25",
+      }));
+      const register = await source.readRegister();
+      expect(register.notices).toHaveLength(1);
+      expect(register.budget?.categories).toEqual([{ id: "transit", name: "Transit", availableMinor: 12000 }]);
+      expect(register.budget?.month).toBe("2026-11");
+
+      const originalFetch = globalThis.fetch;
+      const calls: string[] = [];
+      globalThis.fetch = (async (url: string | URL) => {
+        const href = String(url);
+        calls.push(href);
+        if (href.includes("/files/")) return Response.json({ accounts: [] });
+        if (href.includes("/settings")) {
+          return Response.json({ data: { settings: { currency_format: { iso_code: "USD" } } } });
+        }
+        if (href.includes("/accounts")) return Response.json({ data: { accounts: [] } });
+        if (href.includes("/transactions")) return Response.json({ data: { transactions: [] } });
+        return Response.json({ data: { month: { month: "2026-11-01", categories: [
+          { id: "food", name: "Food", deleted: false, internal: false, balance: 0 },
+        ] } } });
+      }) as typeof fetch;
+      try {
+        const planId = "11111111-1111-4111-8111-111111111111";
+        const connected = createRegisterSource(readConfig({
+          APP_MODE: "sprite",
+          SPRITE_ORIGIN: "https://julius-demo.sprites.app",
+          WAKE_TOKEN: "example_testing_secret_only_00000000",
+          BOX_CONNECTION_ID: "conn_demo",
+          BOX_FILE_ID: "123456",
+          YNAB_CONNECTION_ID: "conn_ynab",
+          YNAB_PLAN_ID: planId,
+          AS_OF: "2026-11-25",
+        }));
+        expect((await connected.readRegister()).budget?.categories).toEqual([
+          { id: "food", name: "Food", availableMinor: 0 },
+        ]);
+        expect(calls.some((url) => url.startsWith(
+          "https://api.sprites.dev/v1/gateway/custom_api/conn_ynab/v1/plans/" + planId,
+        ))).toBe(true);
+        expect(calls.some((url) => url.startsWith("https://api.ynab.com"))).toBe(false);
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
+
+      const standard = createBudgetFixtureSource({ path: new URL("../fixtures/budget-standard.json", import.meta.url) });
+      expect((await standard.readBudget("2026-11")).transactions[0]?.payee).toBe("Corner Market");
+      await expect(standard.readBudget("2026-12")).rejects.toThrow("Budget file is for a different month");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

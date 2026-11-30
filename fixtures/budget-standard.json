@@ -1,0 +1,21 @@
+{
+  "kind": "standard",
+  "currency": "USD",
+  "month": "2026-11",
+  "transactions": [
+    {
+      "id": "market-2026-11-25",
+      "date": "2026-11-25",
+      "payee": "Corner Market",
+      "outflowMinor": 5840,
+      "categoryId": "groceries"
+    }
+  ],
+  "categories": [
+    {
+      "id": "groceries",
+      "name": "Groceries",
+      "availableMinor": -2345
+    }
+  ]
+}

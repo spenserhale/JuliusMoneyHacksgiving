@@ -20,6 +20,8 @@ import {
 } from "./pwa";
 import { createReachout, type Reachout } from "./reachout";
 import { renewalPromptText, renewalWindowDays } from "./renewal-copy";
+import { createPineconeIndex } from "./pinecone";
+import { annotatePurchases } from "./similar";
 import { pollUpdates, type TelegramUpdate } from "./telegram";
 
 const personId = "owner";
@@ -95,6 +97,7 @@ export function startServer(
       : config.mode === "local" ? "local" : undefined;
   const readRegister = async (): Promise<Register> =>
     source.readRegister ? source.readRegister() : { notices: await source.readUpcoming() };
+  const pinecone = config.mode === "sprite" && config.pinecone ? createPineconeIndex(config.pinecone) : undefined;
   const assistant = config.telegram && createAssistant({
     inbox, personId, telegram: config.telegram, judge, voice, readRegister, transcript: chat,
     wake: () => wakeOnce(allowedOrigin(server?.port ?? config.port)),
@@ -129,7 +132,7 @@ export function startServer(
           .map((item) => ({ key: item.key, personId, text: renewalPromptText(item) })), personId, {
         sourceId: source.sourceId,
         month,
-        prompts: budget && month ? budgetCheckIns(budget, today) : [],
+        prompts: budget && month ? await annotatePurchases(budget, budgetCheckIns(budget, today), pinecone) : [],
       }, outboxDestination);
     });
     wakeTail = wake.then(() => {}, () => {});
@@ -194,7 +197,7 @@ export function startServer(
       messages: chat.list(active),
       threads: chat.threadsFor(session),
       activeId: active,
-      connection: connectionLabel(config.ollama, config.typesafe),
+      connection: connectionLabel(config.ollama, config.decision),
       draft,
       error,
       readOnly: active !== session,
@@ -586,6 +589,25 @@ export function isPortInUse(error: unknown): boolean {
   return /port \d+ in use/i.test(error.message);
 }
 
+/** Bind `start` on PORT. When PORT is unset, try 8080 through 8089. An explicit PORT is never moved. */
+export function startOnOpenPort<T>(
+  env: Record<string, string | undefined>,
+  start: (env: Record<string, string | undefined>) => T,
+): T {
+  const attempts = env.PORT === undefined ? localPortAttempts : 1;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const port = env.PORT ?? String(defaultPort + attempt);
+    try {
+      return start({ ...env, PORT: port });
+    } catch (error) {
+      if (!isPortInUse(error)) throw error;
+    }
+  }
+  throw new Error(env.PORT === undefined
+    ? `Ports ${defaultPort}-${defaultPort + localPortAttempts - 1} are in use. Set PORT to an open port.`
+    : `Port ${env.PORT} is in use. Set PORT to an open port.`);
+}
+
 /**
  * Starts the server from env. In local mode without an explicit PORT, catches
  * port-in-use errors and tries the next open port through 8089.
@@ -630,7 +652,7 @@ export async function resolveLocalOllamaEnv(
   if (mode !== "local" || ollamaMode === "off") return env;
 
   const needsChat = !env.OLLAMA_MODEL?.trim() && ollamaMode === "local";
-  const needsDecision = !env.TYPESAFE_API_KEY?.trim() && !env.TYPESAFE_URL?.trim();
+  const needsDecision = !env.DECISION_PROVIDER?.trim();
   if (!needsChat && !needsDecision) return env;
 
   const discovered = await discoverLocalModels(localOllamaURL(env), fetchImpl);
@@ -639,8 +661,8 @@ export async function resolveLocalOllamaEnv(
     next.OLLAMA_MODEL = discovered.chat.model;
   }
   if (needsDecision && discovered.decision) {
-    next.TYPESAFE_URL = discovered.decision.baseURL;
-    next.TYPESAFE_MODEL = discovered.decision.model;
+    next.DECISION_PROVIDER = "ollama-local";
+    next.DECISION_MODEL = discovered.decision.model;
   }
   return next;
 }
@@ -663,8 +685,8 @@ if (import.meta.main) {
     }
     const autoParts: string[] = [];
     if (config.ollama && !process.env.OLLAMA_MODEL?.trim()) autoParts.push(`brain: ${config.ollama.model}`);
-    if (config.typesafe && !process.env.TYPESAFE_API_KEY?.trim() && !process.env.TYPESAFE_URL?.trim()) {
-      autoParts.push(`decision: ${config.typesafe.model}`);
+    if (config.decision && !process.env.DECISION_PROVIDER?.trim()) {
+      autoParts.push(`decision: ${config.decision.model}`);
     }
     if (autoParts.length) {
       console.log(`Connected to local Ollama (${autoParts.join(", ")}).`);

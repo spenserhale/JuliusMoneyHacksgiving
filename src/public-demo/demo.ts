@@ -115,6 +115,32 @@ function mountPublicDemo(): void {
   });
   reset.hidden = false;
   refreshProgress();
+
+  const questionForm = document.querySelector<HTMLFormElement>('form[action="/web/chat#conversation"]');
+  const ask = questionForm?.querySelector<HTMLButtonElement>('button[type="submit"]');
+  const face = document.querySelector<HTMLElement>("#chat-face");
+  const faceStatus = document.querySelector<HTMLElement>("#chat-face-status");
+  if (questionForm && ask) {
+    const readyLabel = ask.textContent;
+    questionForm.addEventListener("submit", (event) => {
+      if (questionForm.getAttribute("aria-busy") === "true") { event.preventDefault(); return; }
+      face?.setAttribute("expression", "thinking");
+      if (faceStatus) faceStatus.textContent = "Thinking…";
+      ask.disabled = true;
+      ask.textContent = "Asking Julius…";
+      questionForm.setAttribute("aria-busy", "true");
+    });
+    window.addEventListener("pageshow", () => {
+      ask.disabled = false;
+      ask.textContent = readyLabel;
+      questionForm.removeAttribute("aria-busy");
+      face?.setAttribute("expression", "skeptical");
+      if (faceStatus) faceStatus.textContent = "";
+    });
+  }
 }
 
-if (typeof document !== "undefined") mountPublicDemo();
+if (typeof document !== "undefined") {
+  void import("./brand/rig/julius-face.js");
+  mountPublicDemo();
+}

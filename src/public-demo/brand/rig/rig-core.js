@@ -1,30 +1,33 @@
 import { TRACED_BASE } from "./traced-base.js";
 
+// A restrained, closed-mouth smile shared by the two friendly expressions.
+const SOFT_SMILE = Object.freeze([245,516,287,530,346,533,391,522]);
+
 /** Matching numeric channels let every pose blend and retarget continuously. */
 export const POSES = Object.freeze({
   skeptical: {
     leftBrow: [186,299,224,242,258,298,312,302,310,328,259,298,232,282,214,273,197,286,186,299],
     rightBrow: [348,316,375,333,407,275,465,335,442,321,414,308,389,325,371,338,355,335,348,316],
     leftEye: [245,324,100,18,3,-2], rightEye: [416,342,92,18,9,-2],
-    mouth: [239,509,285,493,349,499,398,521], gaze: [0,0], crease: [1], head: [0],
+    mouth: [239,509,285,493,349,499,398,521], upperLip: [0], gaze: [0,0], crease: [1], head: [0],
   },
   welcome: {
     leftBrow: [186,285,214,253,265,245,303,277,290,286,256,267,231,270,211,270,198,277,186,285],
     rightBrow: [356,290,391,260,436,267,465,306,445,297,415,282,392,284,378,284,367,287,356,290],
     leftEye: [245,324,100,25,2,-3], rightEye: [416,339,92,25,5,-3],
-    mouth: [239,508,281,546,352,550,398,519], gaze: [0,0], crease: [0], head: [-1],
+    mouth: SOFT_SMILE, upperLip: [1], gaze: [0,0], crease: [0], head: [-1],
   },
   thinking: {
     leftBrow: [186,286,218,266,262,271,303,292,282,295,253,284,232,282,213,281,197,284,186,286],
     rightBrow: [356,277,391,226,439,246,465,287,441,272,413,252,389,258,374,261,365,270,356,277],
     leftEye: [245,324,100,18,1,-2], rightEye: [416,335,92,27,1,-4],
-    mouth: [250,517,290,529,340,493,390,516], gaze: [11,-7], crease: [.3], head: [-2],
+    mouth: [250,517,290,529,340,493,390,516], upperLip: [0], gaze: [11,-7], crease: [.3], head: [-2],
   },
   pleased: {
     leftBrow: [186,282,216,251,261,250,303,280,282,280,256,268,232,267,213,267,198,275,186,282],
     rightBrow: [356,290,388,263,436,267,465,303,441,294,414,282,391,283,376,283,365,287,356,290],
     leftEye: [245,324,100,0,1,-15], rightEye: [416,342,92,0,3,-15],
-    mouth: [239,505,283,549,351,553,398,517], gaze: [0,0], crease: [0], head: [1],
+    mouth: SOFT_SMILE, upperLip: [1], gaze: [0,0], crease: [0], head: [1],
   },
 });
 
@@ -80,6 +83,16 @@ export function paintPose(root, pose, blink = 0, drift = 0) {
   }
   set("mouth", "d", mouthPath(pose.mouth));
   const [sx,sy,c1x,c1y,c2x,c2y,ex,ey] = pose.mouth;
+  const point = t => {
+    const u = 1-t;
+    return [u*u*u*sx+3*u*u*t*c1x+3*u*t*t*c2x+t*t*t*ex,
+      u*u*u*sy+3*u*u*t*c1y+3*u*t*t*c2y+t*t*t*ey];
+  };
+  const [lx,ly] = point(.44), [cx,cy] = point(.5), [rx,ry] = point(.56);
+  // A filled upper lip with a small Cupid's bow remains visible above the
+  // closed-mouth seam. Its opacity also blends when changing expressions.
+  set("upper-lip", "d", `${mouthPath(pose.mouth)} C ${ex-18} ${ey-8} ${rx+18} ${ry-10} ${rx} ${ry-10} Q ${cx} ${cy-5} ${lx} ${ly-10} C ${lx-18} ${ly-10} ${sx+18} ${sy-8} ${sx} ${sy} Z`);
+  set("upper-lip", "opacity", fmt(pose.upperLip[0]));
   const middleY = (sy+3*c1y+3*c2y+ey)/8;
   set("lower-lip", "d", `M ${sx+25} ${sy+20} Q ${(sx+ex)/2} ${middleY+36} ${ex-28} ${ey+18} Q ${(sx+ex)/2} ${middleY+12} ${sx+25} ${sy+20} Z`);
   set("creases", "opacity", fmt(pose.crease[0]));
@@ -132,6 +145,7 @@ export function svgMarkup(prefix) {
     <g data-rig="creases" fill="none" stroke="#102D28" stroke-width="5">
       <path d="M303 266 Q318 282 315 297"/><path d="M332 257 Q346 278 337 297"/>
     </g>
+    <path data-rig="upper-lip" fill="#8F482E"/>
     <path data-rig="lower-lip" fill="#914D2D" opacity=".8"/>
     <path data-rig="mouth" fill="none" stroke="#102D28" stroke-width="7"/>
     </g>

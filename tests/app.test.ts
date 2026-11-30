@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createFixtureSource } from "../src/box";
 import { readConfig } from "../src/config";
-import { startServer, startServerFromEnv } from "../src/server";
+import { startOnOpenPort, startServer, startServerFromEnv } from "../src/server";
 
 test("authorized concurrent wakes create one prompt and Keep survives a server restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "julius-app-test-"));
@@ -20,6 +20,9 @@ test("authorized concurrent wakes create one prompt and Keep survives a server r
     });
     const inbox = async () => (await fetch(app.origin)).text();
 
+    // Browser form POSTs need a same-origin Origin header for the inbox's
+    // exact-origin check. A no-referrer policy makes Chrome send Origin: null.
+    expect((await fetch(app.origin)).headers.get("Referrer-Policy")).toBe("same-origin");
     expect(await inbox()).toContain("No renewal check-ins yet");
     expect((await fetch(`${app.origin}/wake`, { method: "POST" })).status).toBe(403);
     expect((await fetch(`${app.origin}/wake`)).status).toBe(405);
@@ -115,6 +118,18 @@ test("Sprite mode requires explicit private origin, scheduler secret, and Box ID
   };
   expect(() => readConfig({ ...options, WAKE_TOKEN: "" })).toThrow("WAKE_TOKEN");
   expect(() => readConfig({ ...options, BOX_FILE_ID: "" })).toThrow("BOX_FILE_ID");
+  expect(() => readConfig({ ...options, BOX_BUDGET_FILE_ID: "budget.json" })).toThrow("BOX_BUDGET_FILE_ID");
+  expect(readConfig({ ...options, BOX_BUDGET_FILE_ID: "789" })).toMatchObject({ box: { budgetFileId: "789" } });
+  const planId = "11111111-1111-4111-8111-111111111111";
+  expect(readConfig({ ...options, YNAB_CONNECTION_ID: "conn_ynab", YNAB_PLAN_ID: planId })).toMatchObject({
+    ynab: { connectionId: "conn_ynab", planId },
+  });
+  expect(() => readConfig({ ...options, YNAB_CONNECTION_ID: "conn_ynab" })).toThrow("YNAB_PLAN_ID");
+  expect(() => readConfig({ ...options, YNAB_PLAN_ID: planId })).toThrow("YNAB_CONNECTION_ID");
+  expect(() => readConfig({
+    ...options, YNAB_CONNECTION_ID: "conn_ynab", YNAB_PLAN_ID: planId, BOX_BUDGET_FILE_ID: "789",
+  })).toThrow("not both");
+  expect(() => readConfig({ YNAB_CONNECTION_ID: "conn_ynab" })).toThrow("Sprite");
   expect(readConfig(options)).toMatchObject({
     mode: "sprite",
     origin: options.SPRITE_ORIGIN,
@@ -169,6 +184,31 @@ test("dev reload exposes SSE boot ID and client script only in local dev mode", 
     await reader.cancel();
   } finally {
     await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the inbox start command moves off a busy default port but reports a busy explicit port", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "julius-start-port-"));
+  // Hold the default port unless another process already does.
+  let holder: ReturnType<typeof Bun.serve> | undefined;
+  try {
+    holder = Bun.serve({ hostname: "127.0.0.1", port: 8080, fetch: () => new Response() });
+  } catch {}
+  const start = (env: Record<string, string | undefined>) =>
+    startOnOpenPort(env, (next) => startServer(readConfig(next)));
+  try {
+    expect(() => start({ PORT: "8080", STATE_DB: join(directory, "explicit.sqlite") }))
+      .toThrow("Port 8080 is in use.");
+    const app = start({ STATE_DB: join(directory, "default.sqlite") });
+    try {
+      expect(new URL(app.origin).port).not.toBe("8080");
+      expect((await fetch(app.origin)).status).toBe(200);
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await holder?.stop(true);
     await rm(directory, { recursive: true, force: true });
   }
 });

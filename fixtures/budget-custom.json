@@ -1,0 +1,9 @@
+{
+  "kind": "custom",
+  "currency": "USD",
+  "categories": [
+    { "id": "groceries", "name": "Groceries", "monthlyMinor": 40000 },
+    { "id": "dining", "name": "Dining", "monthlyMinor": 15000 },
+    { "id": "books", "name": "Books", "monthlyMinor": 2500 }
+  ]
+}
