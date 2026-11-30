@@ -57,6 +57,8 @@ test("submission and web routes work without creating an owner inbox", () => wit
   expect(locked.status).toBe(200);
   expect(gate).toContain('action="/web/login"');
   expect(gate).toContain("Demo password");
+  expect(gate).toContain("What is the name of the hackathon?");
+  expect(gate).toContain("look at my x.com post for the password");
   expect(gate).not.toContain("HBO");
   expect(gate).not.toContain('id="demo-reset"');
   expect(gate).not.toContain('action="/web/chat');

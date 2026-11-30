@@ -27,7 +27,7 @@ wrangler deploy --config wrangler.toml --env fixture --dry-run
 CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev --config wrangler.toml --env fixture --local --ip 127.0.0.1
 ```
 
-Open <http://127.0.0.1:8787/> for the walkthrough and <http://127.0.0.1:8787/web> for the demo. The walkthrough's own links open the hosted demo. The fixture preview accepts `Hacksgiving` and runs without a model connection. The hosted judge demo uses its own password. Static assets come from `dist/public-demo/`.
+Open <http://127.0.0.1:8787/> for the walkthrough and <http://127.0.0.1:8787/web> for the demo. The walkthrough's own links open the hosted demo. The fixture preview accepts `Hacksgiving` and runs without a model connection. The hosted judge demo uses `Hacksgiving` too, and its password page gives a hint. Static assets come from `dist/public-demo/`.
 
 From a Cloudflare account with access to the `julius.money` zone, publish the same build with:
 
@@ -41,7 +41,7 @@ Cloudflare adds its Web Analytics script to each page. [policy.ts](src/public-de
 
 ### Dedicated judge Sprite with live replies
 
-The production Worker forwards `GET /web`, `GET /web/`, `POST /web/login`, and `POST /web/chat` to `julius-hacksgiving`. The Sprite checks the Worker secret on every request and accepts forms only from `https://hacksgiving.julius.money`. A successful password form sets a secure, HTTP-only cookie for the judge site. Set `PUBLIC_DEMO_PASSWORD` on the Sprite and share the judge password privately.
+The production Worker forwards `GET /web`, `GET /web/`, `POST /web/login`, and `POST /web/chat` to `julius-hacksgiving`. The Sprite checks the Worker secret on every request and accepts forms only from `https://hacksgiving.julius.money`. A successful password form sets a secure, HTTP-only cookie for the judge site. Set `PUBLIC_DEMO_PASSWORD` on the Sprite. The judge demo uses `Hacksgiving`, which the password page hints at. Change the hint in `src/public-demo/web-page.ts` if you change the password.
 
 Give only the dedicated judge Sprite access to an Ollama Cloud connector. Copy its gateway base URL from the connector details, leaving off `/api/chat`. The gateway supplies the provider credential. Judge mode reads only [the sample month](src/public-demo/sample-month.ts) the stories tell and uses the selected Ollama model for chat. The private owner setup is documented separately below. [Fly.io Ollama Cloud connector](https://fly.io/sprites/ecosystem/#use-sprites-with-ollama-cloud)
 
@@ -52,7 +52,7 @@ APP_MODE=judge
 PORT=8081
 PUBLIC_DEMO_ORIGIN=https://hacksgiving.julius.money
 PUBLIC_DEMO_RATE_DB=/home/sprite/.config/julius-judge/limits.sqlite
-PUBLIC_DEMO_PASSWORD=<judge-password>
+PUBLIC_DEMO_PASSWORD=Hacksgiving
 JUDGE_PROXY_SECRET=<shared-random-secret>
 OLLAMA_GATEWAY_URL=https://api.sprites.dev/v1/gateway/ollama/<connector-id>
 OLLAMA_MODEL=gemma4:31b

@@ -61,9 +61,16 @@ export function renderWebGate(error?: string, chatAvailable = true): string {
       <img src="/julius.png" alt="" width="256" height="256">
     </header>
     ${error ? `<p class="web-error" role="alert">${escapeHtml(error)}</p>` : ""}
+    <section id="password-hint" aria-labelledby="password-hint-title">
+      <h3 id="password-hint-title">Need the password?</h3>
+      <ol>
+        <li>Hint: What is the name of the hackathon? One word, capital H.</li>
+        <li>Or look at my x.com post for the password.</li>
+      </ol>
+    </section>
     <form class="web-question" method="post" action="/web/login">
       <label for="password">Demo password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200">
+      <input id="password" name="password" type="password" autocomplete="current-password" aria-describedby="password-hint" required maxlength="200">
       <button type="submit">Open the demo</button>
     </form>
   </main>
