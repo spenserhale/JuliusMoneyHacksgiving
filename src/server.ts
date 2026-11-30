@@ -2,6 +2,8 @@ import type { RenewalSource } from "@julius-money/adapters";
 import { budgetCheckIns, selectDueRenewalCheckIns } from "@julius-money/core";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { assistantProviders, chatFacts, createAssistant } from "./assistant";
+import { CatchUp, createCatchUpSource } from "./catch-up";
+import { postCatchUp, renderCatchUp, renderCatchUpDown } from "./catch-up-page";
 import { AppAuth, readLoginPost, renderLogin, safeNextPath } from "./auth";
 import { createRegisterSource, type Register, type RegisterSource } from "./box";
 import {
@@ -13,7 +15,7 @@ import type { Fetch } from "./http";
 import { Inbox, type BudgetReply } from "./inbox";
 import { discoverLocalModels } from "./ollama";
 import { renderInbox } from "./page";
-import { createWebPushReachout, PushStore, validatePushSubscription } from "./push";
+import { createWebPushReachout, pingCatchUp, PushStore, validatePushSubscription } from "./push";
 import {
   brandAsset, chatUiJs, devReloadJs, manifestJson, pushClientJs, rigAsset, serviceWorkerJs,
   type RigAssetName,
@@ -81,6 +83,9 @@ export function startServer(
   const chat = new ChatLog(config.statePath);
   const auth = config.appPassword ? new AppAuth(config.statePath, config.appPassword) : undefined;
   const push = config.webPush ? new PushStore(config.statePath, config.webPush) : undefined;
+  const catchUp = config.catchUp
+    ? new CatchUp(config.statePath, createCatchUpSource(config.catchUp, config.statePath), config.today)
+    : undefined;
   const devReload = config.mode === "local" && Boolean(options?.devReload);
   const bootId = randomUUID();
   const devClients = new Set<ReadableStreamDefaultController<Uint8Array>>();
@@ -106,7 +111,24 @@ export function startServer(
   const allowedOrigin = (port: number) => config.mode === "sprite"
     ? config.origin
     : `http://127.0.0.1:${port}`;
-  const pageOptions = { signedIn: Boolean(auth), pushEnabled: Boolean(push), devReload };
+  const pageOptions = { signedIn: Boolean(auth), pushEnabled: Boolean(push), devReload, catchUp: Boolean(catchUp) };
+
+  /** Once catch-up has started on the same plan, it asks about categories and the inbox does not. */
+  function flagged(prompts: ReturnType<typeof budgetCheckIns>) {
+    if (config.mode !== "sprite" || !config.ynab || catchUp?.started === undefined) return prompts;
+    return prompts.filter(({ kind }) => kind !== "uncategorized" && kind !== "stale");
+  }
+
+  async function pingForCatchUp(): Promise<void> {
+    const hour = config.hour();
+    if (!catchUp || !push || push.count() === 0 || hour < 8 || hour >= 22) return;
+    try {
+      const claim = await catchUp.claimPing();
+      if (claim && !await pingCatchUp(push, inbox.openCards(personId).length, pushFetch)) catchUp.releasePing(claim);
+    } catch {
+      console.error("Catch-up ping failed. The question is still open.");
+    }
+  }
 
   // Process snapshots in read order, even if scheduler requests overlap.
   let wakeTail = Promise.resolve();
@@ -132,7 +154,7 @@ export function startServer(
           .map((item) => ({ key: item.key, personId, text: renewalPromptText(item) })), personId, {
         sourceId: source.sourceId,
         month,
-        prompts: budget && month ? await annotatePurchases(budget, budgetCheckIns(budget, today), pinecone) : [],
+        prompts: budget && month ? await annotatePurchases(budget, flagged(budgetCheckIns(budget, today)), pinecone) : [],
       }, outboxDestination);
     });
     wakeTail = wake.then(() => {}, () => {});
@@ -172,6 +194,7 @@ export function startServer(
 
   async function runWake(origin: string): Promise<Response> {
     const result = await wakeOnce(origin);
+    await pingForCatchUp();
     return result
       ? Response.json(result, { headers: responseHeaders })
       : textResponse("Renewal source unavailable. Try again.", 503);
@@ -487,6 +510,29 @@ export function startServer(
           return Response.json({ ok: true, ...result }, { headers: responseHeaders });
         }
 
+        if (url.pathname === "/catch-up" && catchUp) {
+          const html = { "Content-Type": "text/html; charset=utf-8" };
+          if (request.method === "POST") {
+            if (!isSameOriginPost(request, origin)) return textResponse("Forbidden.", 403);
+            listener.timeout(request, 60);
+            try {
+              const status = await postCatchUp(catchUp, request);
+              if (status !== 303) return textResponse("Invalid reply.", status);
+            } catch {
+              return textResponse(renderCatchUpDown(pageOptions), 503, html);
+            }
+            return textResponse("", 303, { Location: "/catch-up" });
+          }
+          if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET, POST" });
+          listener.timeout(request, 60);
+          try {
+            return textResponse(renderCatchUp(await catchUp.view(), pageOptions), 200, html);
+          } catch {
+            console.error("YNAB read failed.");
+            return textResponse(renderCatchUpDown(pageOptions), 503, html);
+          }
+        }
+
         if (url.pathname === "/") {
           if (request.method !== "GET") return textResponse("Method not allowed.", 405, { Allow: "GET" });
           return textResponse(renderInbox(inbox.list(personId), inbox.listBudget(personId), undefined, pageOptions), 200, {
@@ -551,6 +597,7 @@ export function startServer(
     });
   } catch (error) {
     push?.close();
+    catchUp?.close();
     chat.close();
     inbox.close();
     throw error;
@@ -574,6 +621,7 @@ export function startServer(
       await assistant?.idle();
       await Promise.allSettled(activeWakes);
       push?.close();
+      catchUp?.close();
       chat.close();
       inbox.close();
     },

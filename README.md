@@ -337,6 +337,20 @@ A wake that attempts delivery reports `reachout: "sent"`, `"simulated"` in local
 
 Slack does not document a delivery idempotency guarantee for `chat.postMessage`. The retry can send a duplicate if Slack accepted the message before a timeout or before Julius recorded the result. Use Slack or Telegram, not both. Leave both Slack variables unset for inbox-only delivery. New cards created without a configured destination receive no notification, and pending batches are scoped to their original destination. Local mode simulates delivery. [Fly.io Slack connector](https://fly.io/sprites/ecosystem/#use-sprites-with-slack-bot) · [Slack chat.postMessage](https://docs.slack.dev/reference/methods/chat.postMessage/)
 
+## Catch up on YNAB
+
+Open `/catch-up` while the local demo runs. Julius counts the charges with no category, or one nobody approved, and asks how far back to go. Then he asks five questions a day, one merchant at a time, and stops. **Keep going** adds five. **Undo** puts back what YNAB had. The local demo uses [a fictional plan](fixtures/ynab-demo.json) served inside the process, so an answer runs the same request that files a category in YNAB. No model is called.
+
+Set `WEB_PUSH_ENABLED=true` and accept push alerts on the page. A wake sends at most one catch-up alert a day between 08:00 and 22:00, and one a week after three go unanswered. The alert names no payee or amount. Catch-up does not use Telegram. [Behavior](docs/specs/ynab-catch-up.md)
+
+| Setting | Use |
+| --- | --- |
+| `YNAB_TOKEN`, `YNAB_PLAN_ID` | Read one live plan locally. Both are required. The date is then the real one. |
+| `YNAB_CONNECTION_ID`, `YNAB_PLAN_ID` | Read one plan through a Sprite connector. |
+| `YNAB_WRITE_PLAN_ID` | Unset keeps YNAB read-only, and answers stay in Julius. Repeat the plan UUID to file approved answers. Any other value stops startup. |
+
+A YNAB personal access token reaches every plan in its account. Keep a live plan read-only by leaving `YNAB_WRITE_PLAN_ID` unset, and give a hosted demo plan its own YNAB account. [Decision](docs/decisions/0005-ynab-writes-after-approval.md)
+
 ## Vendored SDK
 
 This Bun workspace pins the sibling Julius Money SDK's `@julius-money/core`, `@julius-money/adapters`, `@julius-money/operator`, and `@julius-money/ynab` at version `0.0.1`. It contains their source and manifests verbatim. To identify this snapshot, hash the files from the app root.
@@ -348,7 +362,7 @@ shasum -a 256 vendor/sdk/core/package.json vendor/sdk/core/src/*.ts \
   vendor/sdk/ynab/package.json vendor/sdk/ynab/src/*.ts | shasum -a 256
 ```
 
-Expected SHA-256: `948c2c6abe6fd88dfd5832f013368882443159351c14edea6acdc05978b016ec`.
+Expected SHA-256: `dd315ac273a950f2dce1543fdde24e85e726e60a9c583493f7fe0d2c97d7a4f8`.
 
 To refresh, select a checked SDK revision. Copy each package manifest and synchronize its `src/` directory into the corresponding vendor folder. Update the recorded versions and checksum, regenerate `bun.lock` with `bun install`, then run the frozen install, typecheck, and tests in a fresh app copy.
 

@@ -55,7 +55,31 @@ export function invalidResponse(): never {
   throw new Error("Invalid YNAB response");
 }
 
-function transport(options: YnabConnectionOptions): {
+export function rows(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value)) invalidResponse();
+  return value.map((row: unknown) => asRecord(row) ?? invalidResponse());
+}
+
+export function nonblank(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) invalidResponse();
+  return value;
+}
+
+export function optionalId(value: unknown): string | null {
+  return value == null ? null : nonblank(value);
+}
+
+export function deleted(row: Record<string, unknown>): boolean {
+  if (typeof row.deleted !== "boolean") invalidResponse();
+  return row.deleted;
+}
+
+export function payeeName(value: unknown): string {
+  if (value != null && typeof value !== "string") invalidResponse();
+  return value?.trim() ?? "";
+}
+
+export function transport(options: Pick<YnabConnectionOptions, "token" | "connectionId">): {
   headers: Record<string, string>;
   credentials?: "omit";
   locate: (url: string) => string;

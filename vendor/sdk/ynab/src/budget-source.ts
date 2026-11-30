@@ -1,37 +1,16 @@
 import { relatedPurchases, type BudgetSource } from "@julius-money/adapters";
 import type { BudgetSnapshot } from "@julius-money/core";
 import {
-  asRecord, createYnabReader, invalidResponse, isCalendarDate, isSafeInteger,
-  type YnabConnectionOptions,
+  asRecord, createYnabReader, deleted, invalidResponse, isCalendarDate, isSafeInteger, nonblank, optionalId,
+  payeeName, rows, type YnabConnectionOptions,
 } from "./api";
+
+/** YNAB marks this group internal and the categories inside it not internal. */
+export const cardPaymentGroup = "Credit Card Payments";
 
 export interface YnabBudgetSnapshotOptions extends YnabConnectionOptions {
   /** The explicit YNAB plan month (YYYY-MM). */
   month: string;
-}
-
-function rows(value: unknown): Record<string, unknown>[] {
-  if (!Array.isArray(value)) invalidResponse();
-  return value.map((row: unknown) => asRecord(row) ?? invalidResponse());
-}
-
-function nonblank(value: unknown): string {
-  if (typeof value !== "string" || !value.trim()) invalidResponse();
-  return value;
-}
-
-function optionalId(value: unknown): string | null {
-  return value == null ? null : nonblank(value);
-}
-
-function deleted(row: Record<string, unknown>): boolean {
-  if (typeof row.deleted !== "boolean") invalidResponse();
-  return row.deleted;
-}
-
-function payeeName(value: unknown): string {
-  if (value != null && typeof value !== "string") invalidResponse();
-  return value?.trim() ?? "";
 }
 
 /** Read one YNAB plan as a budget source. Julius uses the plan's categories and does not write them back. */
@@ -78,7 +57,10 @@ export async function loadYnabBudgetSnapshot(options: YnabBudgetSnapshotOptions)
       internalIds.add(id);
       continue;
     }
-    categories.push({ id, name: nonblank(row.name), availableMinor: toMinorUnits(row.balance) });
+    const assignable = row.hidden !== true && row.category_group_name !== cardPaymentGroup;
+    categories.push({
+      id, name: nonblank(row.name), availableMinor: toMinorUnits(row.balance), ...(assignable ? {} : { assignable }),
+    });
   }
 
   const accountOnBudget = new Map<string, boolean>();

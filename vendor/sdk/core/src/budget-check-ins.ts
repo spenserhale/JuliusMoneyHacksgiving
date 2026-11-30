@@ -18,6 +18,8 @@ export interface BudgetSnapshot {
     id: string;
     name: string;
     availableMinor: number;
+    /** False when nobody can file a purchase here, such as a card payment or a hidden category. */
+    assignable?: false;
   }[];
 }
 
@@ -68,12 +70,12 @@ export function validateBudgetSnapshot(value: unknown): BudgetSnapshot {
 
   const categoryIds = new Set<string>();
   const checkedCategories = Array.from(categories as unknown[], (value, index) => {
-    const { id, name, availableMinor } = record(value);
+    const { id, name, availableMinor, assignable } = record(value);
     if (!isNonBlank(id) || categoryIds.has(id) || !isNonBlank(name) || !isMinorAmount(availableMinor)) {
       invalid(`invalid fields or duplicate ID in categories[${index}]`);
     }
     categoryIds.add(id);
-    return { id, name, availableMinor };
+    return { id, name, availableMinor, ...(assignable === false ? { assignable: false as const } : {}) };
   });
 
   return { currency, month, transactions: checkedTransactions, categories: checkedCategories };
@@ -133,8 +135,8 @@ export function budgetCheckIns(snapshot: BudgetSnapshot, today: string): CheckIn
     checkIns.push({ key: JSON.stringify(["budget", kind, id]), kind, text });
   }
 
-  for (const { id, name, availableMinor } of categories.sort((left, right) => compareText(left.id, right.id))) {
-    if (availableMinor >= 0) continue;
+  for (const { id, name, availableMinor, assignable } of categories.sort((left, right) => compareText(left.id, right.id))) {
+    if (availableMinor >= 0 || assignable === false) continue;
 
     const latest = latestByCategory.get(id);
     const context = latest

@@ -22,6 +22,12 @@ export function nudge(count: number): string {
   return `Julius here. ${message}`;
 }
 
+/** Shares the check-in notification's tag, so the phone shows one line. */
+export function catchUpNudge(openCheckIns: number): string {
+  const also = openCheckIns === 0 ? "" : openCheckIns === 1 ? " And 1 check-in." : ` And ${openCheckIns} check-ins.`;
+  return `Julius here. I've got one question, and it does not get cheaper sitting here.${also}`;
+}
+
 function inboxNudge(count: number, origin: string): string {
   return `${nudge(count)}: ${origin}/`;
 }
