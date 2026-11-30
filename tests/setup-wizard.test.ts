@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { handoffCommand, parseHandoff } from "../src/setup-handoff";
+import { wizardPage } from "../src/setup-page";
 
 const example = '{"v":1,"target":"local","decision":"off","ollama":"off","telegramToken":"123456:abc"}';
 
@@ -67,4 +68,25 @@ test("a sprite needs a name and a numeric file id", () => {
   expect(() => parseHandoff('{"v":1,"target":"sprite","decision":"off","ollama":"off","sprite":"No_Caps","boxFileId":"1"}')).toThrow("sprite");
   expect(() => parseHandoff('{"v":1,"target":"sprite","decision":"off","ollama":"off","sprite":"julius-demo","boxFileId":"n"}')).toThrow("boxFileId");
   expect(parseHandoff(handoffCommand(handoff))).toEqual(handoff);
+});
+
+test("the setup page links to each key and keeps values in memory", () => {
+  const html = wizardPage();
+  expect(html).toContain("https://ollama.com/settings/keys");
+  expect(html).toContain("https://console.typesafe.ai/keys");
+  expect(html).toContain("https://t.me/BotFather");
+  expect(html).toContain("https://fly.io/dashboard");
+  expect(html).not.toContain("localStorage");
+  expect(html).not.toContain("sessionStorage");
+  expect(html).not.toContain("POST");
+});
+
+test("the page command matches the handoff codec", () => {
+  const html = wizardPage();
+  const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));
+  const command = new Function(`${script}; return command;`)();
+  const local = { v: 1 as const, target: "local" as const, decision: "off" as const, ollama: "off" as const, telegramToken: "123456:abc", publicUrl: false, replaceWebhook: false };
+  expect(command(local)).toBe(handoffCommand(local));
+  const sprite = { v: 1 as const, target: "sprite" as const, decision: "ollama-cloud" as const, ollama: "cloud" as const, telegramToken: "123456:abc", ollamaKey: "sk-test", sprite: "julius-demo", boxFileId: "42", publicUrl: true, replaceWebhook: false };
+  expect(command(sprite)).toBe(handoffCommand(sprite));
 });

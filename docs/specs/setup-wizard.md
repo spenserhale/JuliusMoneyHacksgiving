@@ -7,6 +7,12 @@ description: The browser setup page keeps secrets in the browser and hands them 
 
 The page's copy command is a leading space, then `bun run demo:setup apply <<'JULIUS'`, one JSON object, and a closing `JULIUS` line. The object is version 1 and names where Julius runs, who decides, and who speaks. Empty optional values and false booleans are left out. A value outside letters, digits, and `:_/.@+=~-` is rejected, so a newline or a quote never becomes a command. An unknown field or any version other than 1 is rejected. A Sprite cannot choose a local decision model.
 
+The page asks, in order, where Julius runs, for the Telegram token, who picks categories, and who speaks. A Sprite also asks for the sprite name, the Box file id, and an unchecked public-address confirmation. Telegram links to https://t.me/BotFather. TypeSafe links to https://console.typesafe.ai/keys. Ollama Cloud links to https://ollama.com/settings/keys. The Fly connectors dashboard is https://fly.io/dashboard.
+
+Pasted values stay in page memory. The page does not post them and does not use localStorage or sessionStorage. Its content security policy allows the page's own script and style, and a fetch of `/context` on the same loopback origin.
+
+Defaults are this computer, categories off unless a local decision model is installed (then the smallest), and voice local when a local model is installed, otherwise off. The public address stays unchecked until the person checks it.
+
 ## Acceptance
 
-- `tests/setup-wizard.test.ts` covers the example object, the heredoc round trip, a bad version, an unknown field, a Sprite-local decision, and a secret with a space, newline, or quote.
+- `tests/setup-wizard.test.ts` covers the example object, the heredoc round trip, a bad version, an unknown field, a Sprite-local decision, a secret with a space, newline, or quote, the key links, and that the page command matches the codec.

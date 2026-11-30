@@ -73,6 +73,7 @@ No changelog file exists in this edition.
 - [context] `GET /context` is model names and booleans. — cost if wrong: low, a secret would appear in the page's network panel.
 - [baseline] `bun --no-env-file test` — 104 pass. `bun --no-env-file run typecheck` — pass. No failures to carry.
 - [handoff] The spec's argument-rejection sentence lands with T5 — the codec never sees argv — cost if wrong: low, the spec would claim a check that is not there yet.
+- [csp] The page policy adds `connect-src 'self'` — `default-src 'none'` would block the model list — cost if wrong: low, installed models would be ignored and the empty defaults would stick.
 
 ## Deferred
 
