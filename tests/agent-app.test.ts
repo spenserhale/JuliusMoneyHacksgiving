@@ -16,7 +16,7 @@ const call = (name: string, args: object) => ({ function: { name, arguments: arg
 /** Telegram, plus an agent model that finds Juniper, proposes Books, or proposes a move. */
 function fakeProviders() {
   const sent: Sent[] = [];
-  const state = { agentDown: false, agentCalls: 0, telegramDown: false };
+  const state = { agentDown: false, agentCalls: 0, telegramDown: false, voiceSaw: "" };
   let nextMessage = 100;
   const server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
@@ -29,6 +29,10 @@ function fakeProviders() {
         const messageId = method === "sendMessage" ? nextMessage++ : undefined;
         sent.push({ method, body, messageId });
         return Response.json({ ok: true, result: messageId ? { message_id: messageId } : true });
+      }
+      if (!body.tools) {
+        state.voiceSaw = JSON.stringify(body.messages);
+        return Response.json({ message: { content: "Dining has $45.00 left." } });
       }
       state.agentCalls += 1;
       if (state.agentDown) return new Response("down", { status: 503 });
@@ -60,7 +64,7 @@ async function harness(run: (context: {
   approvals(): Sent[];
   texts(): string[];
   page(path?: string): Promise<string>;
-  post(path: string, form: Record<string, string>): Promise<Response>;
+  post(path: string, form: Record<string, string>, cookie?: string): Promise<Response>;
 }) => Promise<void>, changes: Partial<Config> = {}) {
   const directory = await mkdtemp(join(tmpdir(), "julius-agent-app-"));
   const fake = fakeProviders();
@@ -95,8 +99,8 @@ async function harness(run: (context: {
       approvals: () => fake.sent.filter(({ body }) => body.reply_markup?.inline_keyboard?.[0]?.[0]?.text === "Approve"),
       texts: () => fake.sent.filter(({ method }) => method === "sendMessage").map(({ body }) => body.text),
       page: async (path = "/") => (await fetch(app.origin + path)).text(),
-      post: (path, form) => fetch(app.origin + path, {
-        method: "POST", redirect: "manual", headers: { Origin: app.origin, "Content-Type": "application/x-www-form-urlencoded" },
+      post: (path, form, cookie = "") => fetch(app.origin + path, {
+        method: "POST", redirect: "manual", headers: { Origin: app.origin, "Content-Type": "application/x-www-form-urlencoded", Cookie: cookie },
         body: new URLSearchParams(form).toString(),
       }),
     });
@@ -196,6 +200,30 @@ test("the web inbox approves, shows the result, and the activity page shows the 
   expect(inbox).not.toContain(`action="/approvals/${id}"`);
   const activity = await page("/activity");
   for (const text of ["web chat", "propose_move", "asked the owner", "change made", "220 tokens"]) expect(activity).toContain(text);
+}, { telegram: undefined }));
+
+test("an approved move closes the overage it covered, and filing from a card keeps the answer", () => harness(async ({ post, page, wake }) => {
+  await wake();
+  expect(await page()).toContain("Groceries is over by $23.45");
+  await post("/chat", { message: "Take 23.45 from dining" });
+  const id = (await page()).match(/action="\/approvals\/([a-f\d-]{36})"/)![1]!;
+  await post(`/approvals/${id}`, { decision: "approve" });
+  expect((await page()).match(/action="\/budget\/[^"]+"/g)?.length).toBeGreaterThan(0);
+  expect((await page()).split('id="settled"')[0]).not.toContain("Groceries is over by");
+
+  const card = (await page()).match(/Juniper Books[\s\S]*?action="\/budget\/([a-f\d-]{36})"/)![1]!;
+  await post(`/budget/${card}`, { action: "answer", rationale: "A gift.", category: "Books" });
+  await Bun.sleep(200);
+  const settled = (await page()).split('id="settled"')[1]!;
+  for (const text of ["A gift.", "Filed $18.99 at Juniper Books"]) expect(settled).toContain(text);
+}, { telegram: undefined }));
+
+test("after a question, a plain chat reply is not shown the question code wrote", () => harness(async ({ fake, post, restart }) => {
+  await restart({ ollama: { baseURL: `${fake.base}/ollama`, model: "gemma", timeoutMs: 2_000 } });
+  const first = await post("/chat", { message: "Take 23.45 from dining" });
+  await post("/chat", { message: "How is dining?" }, first.headers.get("Set-Cookie")!.split(";")[0]!);
+  for (const text of ["Take 23.45 from dining", "How is dining?"]) expect(fake.state.voiceSaw).toContain(text);
+  expect(fake.state.voiceSaw).not.toContain("Approve or deny it");
 }, { telegram: undefined }));
 
 test("a cross-site page cannot approve", () => harness(async ({ post, page, app }) => {

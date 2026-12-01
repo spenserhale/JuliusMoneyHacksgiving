@@ -1,9 +1,9 @@
 import type { BudgetSnapshot } from "@julius-money/core";
 import { createHash } from "node:crypto";
 import { chatFacts } from "./assistant";
-import type { Approvals, Approval, Change } from "./approvals";
+import type { Approvals, Approval, ApprovalStatus, Change } from "./approvals";
 import type { AgentMessage, Brain, BrainReply, Tool, ToolCall } from "./brain";
-import { categoryChange, keepQuestion, moveQuestion, purchaseLabel, sameName } from "./changes";
+import { answerInInbox, categoryChange, keepQuestion, moveQuestion, purchaseLabel, sameName } from "./changes";
 import type { Judge } from "./decision";
 import type { Inbox } from "./inbox";
 import { amountsIn, formatMoney, parseMoney } from "./money";
@@ -132,6 +132,28 @@ function refOf(id: string): string {
   return `p${createHash("sha256").update(id).digest("hex").slice(0, 6)}`;
 }
 
+/** What became of a question, for a model that reads it later. */
+const outcomes: Record<ApprovalStatus, string> = {
+  pending: "No answer yet.", approved: "The answer was yes.", applied: "The answer was yes, and it is done.",
+  denied: "The answer was no.", refused: "It could not be done.", expired: "It lapsed.",
+};
+
+/** The tool call that a question came from. */
+function callFor(change: Change): ToolCall {
+  if (change.kind === "categorize") {
+    return { function: { name: "propose_category", arguments: { purchase: refOf(change.transactionId), category: change.toCategory } } };
+  }
+  if (change.kind === "keep") return { function: { name: "propose_keep", arguments: { service: change.service } } };
+  return { function: { name: "propose_move", arguments: {
+    from_category: change.fromCategory, to_category: change.toCategory, amount: formatMoney(change.currency, change.amountMinor),
+  } } };
+}
+
+/** Where the owner's message sits. Anything before it is the earlier conversation, not this run's work. */
+function askedAt(messages: AgentMessage[]): number {
+  return messages.map(({ role, content }) => role === "user" && content.includes(ownerHeading)).lastIndexOf(true);
+}
+
 /** Runs one owner message to an answer or to questions the owner approves. Every step is saved before the next. */
 export function createAgent({
   brain, runs, approvals, inbox, personId, judge, readRegister, today, wake, canChange, limits = runLimits,
@@ -207,6 +229,29 @@ export function createAgent({
       keepQuestion(card.text.slice(0, service.length)));
   }
 
+  /**
+   * One earlier turn. A question Julius asked goes back in as the tool call behind it.
+   * Left as text, a model writes the next question itself, and nothing reaches the inbox.
+   */
+  function replay({ role, content }: ChatTurn): AgentMessage[] {
+    const said = content.trim();
+    if (!said) return [];
+    if (role === "assistant") {
+      const asked = said.split("\n\n").flatMap((line) => approvals.asked(line) ?? []);
+      if (asked.length) {
+        const calls = asked.map(({ change }) => callFor(change));
+        return [
+          { role, content: "", tool_calls: calls },
+          ...asked.map(({ text: question, status }, index): AgentMessage => ({
+            role: "tool", tool_name: calls[index]!.function.name, content: `The owner was asked: ${question} ${outcomes[status]}`,
+          })),
+        ];
+      }
+      if (said.endsWith(answerInInbox)) return [];
+    }
+    return [{ role, content: said.slice(0, maxQuestion) }];
+  }
+
   /** Tool calls from the last reply that have no saved result yet. More than one only after a crash. */
   function unanswered(messages: AgentMessage[]): ToolCall[] {
     const last = messages.map(({ role }) => role).lastIndexOf("assistant");
@@ -236,11 +281,11 @@ export function createAgent({
     if (waiting) return waiting;
     if (answer) {
       // Only records count as facts. The owner's own words do not.
-      const asked = run.messages.map(({ role, content }) => role === "user" && content.includes(ownerHeading)).lastIndexOf(true);
-      const facts = run.messages.flatMap(({ role, content }, index) =>
-        role === "tool" ? [content] : index === asked ? [content.split(ownerHeading, 1)[0]!] : []).join("\n");
+      const asked = askedAt(run.messages);
+      const done = run.messages.slice(asked + 1).filter(({ role }) => role === "tool");
+      const facts = [run.messages[asked]?.content.split(ownerHeading, 1)[0] ?? "", ...done.map(({ content }) => content)].join("\n");
       if (isGrounded(answer, facts) && (!judge || await judge.supports(facts, answer).catch(() => false))) {
-        const outcome: AgentOutcome = { kind: "answer", text: answer, acted: run.messages.some(({ role }) => role === "tool") };
+        const outcome: AgentOutcome = { kind: "answer", text: answer, acted: done.length > 0 };
         runs.finish(run, "done", outcome, stop, answer);
         return outcome;
       }
@@ -282,11 +327,9 @@ export function createAgent({
       const { budget } = await readRegister();
       if (!budget) return stopWith(run, "the register has no budget");
       if (!run.messages.length) {
-        const prior = history.slice(-maxTurns).flatMap(({ role, content }): AgentMessage[] =>
-          content.trim() ? [{ role, content: content.trim().slice(0, maxQuestion) }] : []);
         run.messages.push(
           { role: "system", content: instructions(canChange) },
-          ...prior,
+          ...history.slice(-maxTurns).flatMap(replay),
           { role: "user", content: `FACTS\n${chatFacts(budget, today(), inbox.openCards(personId))}${context ? `\nThe owner is replying to: ${context}` : ""}${ownerHeading}${message.slice(0, maxQuestion)}` },
         );
         runs.checkpoint(run, "tool", "read budget", `${budget.transactions.length} purchases, ${budget.categories.length} categories`);

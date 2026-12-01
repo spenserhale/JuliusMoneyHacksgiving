@@ -123,6 +123,12 @@ export class Approvals {
     return row ? read(row) : undefined;
   }
 
+  /** The newest question with exactly this wording. */
+  asked(text: string): Approval | undefined {
+    const row = this.db.query<Row, [string]>("SELECT * FROM approvals WHERE text = ? ORDER BY rowid DESC LIMIT 1").get(text);
+    return row ? read(row) : undefined;
+  }
+
   pending(): Approval[] {
     return this.db.query<Row, []>("SELECT * FROM approvals WHERE status = 'pending' ORDER BY rowid").all().map(read);
   }

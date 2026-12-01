@@ -228,7 +228,12 @@ export class Inbox implements RenewalMessenger<InboxReply> {
     `).get(destination, maxReachoutAttempts, Date.now())!.count;
   }
 
-  private reconcileBudget(personId: string, { sourceId, month, prompts }: BudgetBatch): string[] {
+  /** Closes and rewords open check-ins after the owner's own change. New ones wait for the next wake. */
+  refreshBudget(personId: string, budget: BudgetBatch): void {
+    this.db.transaction(() => { this.reconcileBudget(personId, budget, false); }).immediate();
+  }
+
+  private reconcileBudget(personId: string, { sourceId, month, prompts }: BudgetBatch, create = true): string[] {
     this.db.query(`
       UPDATE budget_inbox SET status = 'expired'
       WHERE person_id = ? AND status = 'open' AND (source_id <> ? OR month IS NOT ?)
@@ -267,7 +272,7 @@ export class Inbox implements RenewalMessenger<InboxReply> {
       // An answered charge does not come back when it ages. Only an unanswered one earns a reminder.
       if (kind === "stale" && answered.get(personId, sourceId, month, key.replace('"stale"', '"uncategorized"'))) continue;
       const id = randomUUID();
-      const inserted = insert.run(personId, sourceId, month, key, id, kind, text).changes;
+      const inserted = create && insert.run(personId, sourceId, month, key, id, kind, text).changes;
       if (inserted) created.push(id);
       else refresh.run(text, personId, sourceId, month, key, text);
     }

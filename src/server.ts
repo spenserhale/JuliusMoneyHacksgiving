@@ -183,7 +183,12 @@ export function startServer(
     async handle({ kind, payload, attempts }) {
       // A model that stays down gets one quiet retry. Then the owner hears back without it.
       if (kind === telegramJob && assistant) return assistant.handle(payload as TelegramUpdate, attempts > 1);
-      if (kind === applyJob && desk) return desk.apply(payload, attempts > 1);
+      if (kind === applyJob && desk) {
+        await desk.apply(payload, attempts > 1);
+        // A change can settle another check-in, such as an overage it covered. The change itself already stands.
+        await refreshCheckIns().catch(() => { console.error("Check-ins were not refreshed after a change."); });
+        return;
+      }
       throw new Error("Nothing is set up to handle this job.");
     },
     async onDead({ kind, payload }) {
@@ -324,21 +329,35 @@ export function startServer(
       const today = config.today();
       const { budget, notices } = register;
       categoryNames = assignableNames(budget);
-      const month = budget?.month === today.slice(0, 7) ? budget.month : null;
       const outboxDestination = destination === "web-push" && (!push || push.count() === 0)
         ? undefined
         : reachout ? destination : undefined;
+      const batch = await budgetBatch(budget);
       const published = inbox.publish((keptKeys) =>
         selectDueRenewalCheckIns(notices, { personId, sourceId: source.sourceId, today, windowDays: renewalWindowDays, keptKeys })
-          .map((item) => ({ key: item.key, personId, text: renewalPromptText(item) })), personId, {
-        sourceId: source.sourceId,
-        month,
-        prompts: budget && month ? await annotatePurchases(budget, flagged(budgetCheckIns(budget, today)), pinecone) : [],
-      }, outboxDestination);
+          .map((item) => ({ key: item.key, personId, text: renewalPromptText(item) })), personId, batch, outboxDestination);
       return { ...published, register };
     });
     wakeTail = wake.then(() => {}, () => {});
     return wake;
+  }
+
+  /** What the budget flags today. A budget from another month flags nothing. */
+  async function budgetBatch(budget: Register["budget"]) {
+    const today = config.today();
+    const month = budget?.month === today.slice(0, 7) ? budget.month : null;
+    return {
+      sourceId: source.sourceId,
+      month,
+      prompts: budget && month ? await annotatePurchases(budget, flagged(budgetCheckIns(budget, today)), pinecone) : [],
+    };
+  }
+
+  /** Settles check-ins that an approved change answered, such as an overage it covered. */
+  function refreshCheckIns(): Promise<void> {
+    const refresh = wakeTail.then(async () => inbox.refreshBudget(personId, await budgetBatch((await readRegister()).budget)));
+    wakeTail = refresh.catch(() => {});
+    return refresh;
   }
 
   /** With a clock, this is the schedule's wake, and phone alerts wait for a decent hour. */
@@ -523,8 +542,9 @@ export function startServer(
     const replies: ChatReply[] = acted ? [{ role: "assistant", text: acted }] : await ownerReply({
       voice: ollama && createVoice(ollama, undefined, config.ownerName), ollama, facts, registerFailed, sprite: config.mode === "sprite", visitor: Boolean(demo?.hosted), question: parsed.message,
       open: open.length,
-      // A model that reads its own error messages starts repeating them.
-      history: earlier.flatMap(({ role, text }) => role === "notice" ? [] : [{ role, content: text }]),
+      // A model that reads its own error messages, or a question code wrote, starts repeating them.
+      history: earlier.flatMap(({ role, text }) =>
+        role === "notice" || (role === "assistant" && text.endsWith(answerInInbox)) ? [] : [{ role, content: text }]),
     });
     const ranked = await ranking;
     if (card && ranked?.suggested) {
@@ -890,12 +910,13 @@ export function startServer(
             return inboxPage(400, budgetReply[1]);
           }
           const card = inbox.card(personId, budgetReply[1]!);
+          // The answer is kept first, because filing the purchase closes a check-in nobody answered.
+          if (!inbox.answerBudget(personId, budgetReply[1], decision)) {
+            return textResponse("Check-in not found.", 404);
+          }
           // The owner typed this category, so it is their decision. A name the budget lacks stays a suggestion.
           if (desk && card?.open && decision.action === "answer" && decision.category) {
             await desk.file(card.id, decision.category, "web").catch(() => { console.error("Register source read failed."); });
-          }
-          if (!inbox.answerBudget(personId, budgetReply[1], decision)) {
-            return textResponse("Check-in not found.", 404);
           }
           return textResponse("", 303, { Location: "/#check-in-" + budgetReply[1] });
         }

@@ -364,6 +364,12 @@ export const studioStyles = `    :root {
     }
     /* A short screen has no room for it under the menu. Settings has the same controls. */
     @media (max-height: 48rem) { .rail-demo { display: none; } }
+    /* In the demo the portrait gives up room, so the list under the menu is not cut off. */
+    @media (min-width: 861px) and (max-height: 60rem) {
+      .stage-rail:has(.rail-demo) .spotlight { margin: .8rem auto .8rem; gap: .65rem; }
+      .stage-rail:has(.rail-demo) .arch { width: 132px; height: 132px; }
+      .stage-rail:has(.rail-demo) julius-face { --julius-size: 118px !important; }
+    }
     .rail-demo a, .rail-demo .btn-outline { color: rgba(244, 239, 227, .92); }
     .rail-demo .btn-outline { border-color: rgba(244, 239, 227, .4); }
     .rail-demo .btn-outline:hover { background: rgba(246, 242, 233, .12); border-color: rgba(244, 239, 227, .7); }

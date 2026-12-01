@@ -125,6 +125,37 @@ test("code's own refusal answers when the model's words do not hold up", async (
   expect(await ask("Move 500 from dining")).toEqual({ kind: "answer", text: "Dining has $45.00 left, which is not enough.", acted: true });
 });
 
+test("a question asked earlier goes back as a tool call, and its figures are not this run's records", async () => {
+  const sent: AgentMessage[][] = [];
+  const move = { from_category: "Dining", to_category: "Groceries", amount: "23.45" };
+  const { agent, approvals } = setup((messages) => {
+    sent.push(messages);
+    return /Take it/.test(messages.at(-1)!.content) ? { tool_calls: [call("propose_move", move)] } : { content: "Dining has $21.55 left." };
+  });
+  await agent.run({ eventId: "e1", trigger: "web chat", message: "Take it from dining" });
+  const question = "$23.45 out of Dining and into Groceries. That leaves Dining with $21.55. Do it?";
+  const run = (eventId: string) => agent.run({
+    eventId, trigger: "web chat", message: "How is dining?",
+    history: [
+      { role: "user", content: "Take it from dining" },
+      { role: "assistant", content: `${question}\n\nApprove or deny it in the inbox.` },
+      // A model wrote this one, so no question stands behind it.
+      { role: "assistant", content: "$38.00 from Streaming to Gas. Approve or deny it in the inbox." },
+    ],
+  });
+  // The earlier question said $21.55. The records still say $45.00, so that answer does not hold up.
+  expect(await run("e2")).toEqual({ kind: "fallback" });
+  const replayed = sent.at(-2)!.slice(1, -1);
+  expect(replayed).toEqual([
+    { role: "user", content: "Take it from dining" },
+    { role: "assistant", content: "", tool_calls: [call("propose_move", { ...move, amount: "$23.45" })] },
+    { role: "tool", tool_name: "propose_move", content: `The owner was asked: ${question} No answer yet.` },
+  ]);
+  approvals.decide(approvals.pending()[0]!.id, false, "web");
+  await run("e3");
+  expect(JSON.stringify(sent.at(-1))).toContain("The answer was no.");
+});
+
 test("an amount the owner named cannot be swapped for another", async () => {
   const swap = setup((messages) => lastTool(messages) ? { content: "Dining has $45.00 left." }
     : { tool_calls: [call("propose_move", { from_category: "Dining", to_category: "Groceries", amount: "45" })] });
