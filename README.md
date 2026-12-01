@@ -29,7 +29,9 @@ CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false wrangler dev --config wrangler.toml 
 
 Open <http://127.0.0.1:8787/> for the walkthrough. Its links open the hosted demo. The app cannot run inside the Worker, so `/web` in this preview points to `bun run demo:web`. Static assets come from `dist/public-demo/`.
 
-From a Cloudflare account with access to the `julius.money` zone, publish the same build with:
+A push to `main` on GitHub deploys the Worker and its static pages to `hacksgiving.julius.money`. [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) runs `bun run typecheck && bun test && bun run build:public-demo`, then `wrangler deploy`. If a check fails, nothing is deployed. Other branches do not build. A push does not update the judge Sprite. When the Worker needs a change there, update the Sprite before pushing.
+
+To publish by hand instead, from a Cloudflare account with access to the `julius.money` zone:
 
 ```sh
 bun run build:public-demo && wrangler deploy --config wrangler.toml --env=""
@@ -76,7 +78,7 @@ sprite-env services create julius-front --cmd "$(command -v bun)" --args "--no-e
 
 After the service starts, set the dedicated Sprite's URL authentication to **Public** so the Worker can reach the app's secret check. Keep the owner Sprite's private URL. [Fly.io URL authentication](https://docs.fly.io/sprites/concepts/networking#url-authentication)
 
-The top-level `[vars]` in `wrangler.toml` records the production upstream. If you replace the judge Sprite, update that value to the exact HTTPS URL shown by `sprite info -s julius-hacksgiving`. Set the Worker secret once, and again when rotating it. Wrangler prompts for the value.
+The top-level `[vars]` in `wrangler.toml` records the production upstream. If you replace the judge Sprite, update that value to the exact HTTPS URL shown by `sprite info -s julius-hacksgiving`. Set the Worker secret once, and again when rotating it. Wrangler prompts for the value. Deploys from GitHub keep it.
 
 ```sh
 bun run build:public-demo
